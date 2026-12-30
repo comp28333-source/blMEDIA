@@ -1,0 +1,228 @@
+package com.blik.blmedia
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.media.AudioManager
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.*
+import androidx.media3.common.*
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.delay
+
+fun fmtTime(ms: Long): String {
+    val s = (ms.coerceAtLeast(0L) / 1000L)
+    val h = s / 3600; val m = (s % 3600) / 60; val sec = s % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%02d:%02d".format(m, sec)
+}
+
+@Composable
+fun BufferingAnimation(label: String, pct: Int) {
+    val inf = rememberInfiniteTransition(label = "buf")
+    val rot1 by inf.animateFloat(0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "r1")
+    val rot2 by inf.animateFloat(360f, 0f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "r2")
+    Column(horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.background(Color(0xAA0C131D), RoundedCornerShape(18.dp)).padding(24.dp)) {
+        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize().rotate(rot1)) {
+                drawArc(Brush.sweepGradient(listOf(Color(0xFF00E5FF), Color.Transparent)), 0f, 270f, false, style = Stroke(5.dp.toPx(), cap = StrokeCap.Round))
+            }
+            Canvas(Modifier.size(42.dp).rotate(rot2)) {
+                drawArc(Brush.sweepGradient(listOf(Color(0xFF2979FF), Color.Transparent)), 0f, 230f, false, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(if (pct in 1..99) "$label $pct%" else label, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> Unit) {
+    val ctx = LocalContext.current; val view = LocalView.current; val act = ctx as? Activity
+    val defOrient by vm.defaultOrientation.collectAsState()
+    var orient by remember { mutableStateOf(defOrient) }
+    var curIdx by remember(req) { mutableIntStateOf(req.currentIndex) }
+    val curItem = req.queue.getOrNull(curIdx)
+    val playUrl = curItem?.streamUrl?.ifBlank { null } ?: req.streamUrl
+    val embedUrl = curItem?.embedUrl?.ifBlank { null } ?: req.embedUrl
+    val curKey = curItem?.mediaKey ?: req.mediaKey
+    val curTitle = curItem?.title ?: req.title
+
+    DisposableEffect(orient) {
+        act?.requestedOrientation = when (orient) {
+            OrientationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            OrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            OrientationMode.AUTO -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        }
+        val win = act?.window
+        if (win != null) WindowCompat.getInsetsController(win, view).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        onDispose {
+            act?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            if (win != null) WindowCompat.getInsetsController(win, view).show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    if (playUrl.isBlank() && embedUrl.isNotBlank()) {
+        WebViewEmbedPlayer(embedUrl, curTitle, { orient = OrientationMode.entries[(orient.ordinal + 1) % 3] }, onClose)
+        return
+    }
+    val player = remember {
+        val ok = OkHttpDataSource.Factory(NetClient.http).setUserAgent(NetClient.UA)
+        ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, ok))).build().apply { playWhenReady = true }
+    }
+    var isBuffering by remember { mutableStateOf(true) }
+    var bufPct by remember { mutableIntStateOf(0) }
+    var isPlaying by remember { mutableStateOf(true) }
+    var posMs by remember { mutableLongStateOf(0L) }
+    var durMs by remember { mutableLongStateOf(0L) }
+    var errText by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(playUrl) {
+        errText = null; isBuffering = true
+        player.setMediaItem(MediaItem.fromUri(playUrl)); player.prepare()
+        val saved = vm.getSavedPos(curKey); if (saved > 3000L) player.seekTo(saved)
+    }
+    DisposableEffect(player) {
+        val lst = object : Player.Listener {
+            override fun onPlaybackStateChanged(s: Int) { isBuffering = (s == Player.STATE_BUFFERING) }
+            override fun onIsPlayingChanged(p: Boolean) { isPlaying = p }
+            override fun onPlayerError(e: PlaybackException) { errText = e.localizedMessage ?: "Ошибка потока"; isBuffering = false }
+        }
+        player.addListener(lst)
+        onDispose { vm.saveProgress(req.copy(mediaKey = curKey, streamUrl = playUrl, currentIndex = curIdx), player.currentPosition, player.duration); player.release() }
+    }
+    LaunchedEffect(curKey) {
+        while (true) {
+            posMs = player.currentPosition; durMs = player.duration.coerceAtLeast(0L); bufPct = player.bufferedPercentage
+            if (isPlaying && durMs > 0) vm.saveProgress(req.copy(mediaKey = curKey, streamUrl = playUrl, currentIndex = curIdx), posMs, durMs)
+            delay(1000L)
+        }
+    }
+    var showHud by remember { mutableStateOf(true) }
+    var locked by remember { mutableStateOf(false) }
+    var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+    var gestureHud by remember { mutableStateOf<String?>(null) }
+    var showTracks by remember { mutableStateOf(false) }
+    val audioMgr = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    var forceWeb by remember { mutableStateOf(false) }
+    if (forceWeb && embedUrl.isNotBlank()) { WebViewEmbedPlayer(embedUrl, curTitle, { orient = OrientationMode.entries[(orient.ordinal + 1) % 3] }, onClose); return }
+
+    Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(locked) {
+        detectTapGestures(onTap = { showHud = !showHud }, onDoubleTap = { off ->
+            if (!locked) {
+                val d = if (off.x < size.width / 2f) -10_000L else 10_000L
+                player.seekTo((player.currentPosition + d).coerceAtLeast(0L)); gestureHud = if (d > 0) "+10 сек" else "-10 сек"
+            }
+        })
+    }.pointerInput(locked) {
+        if (locked) return@pointerInput
+        detectDragGestures(onDragEnd = { gestureHud = null }) { ch, drag ->
+            ch.consume()
+            if (kotlin.math.abs(drag.x) > kotlin.math.abs(drag.y) * 1.4f && durMs > 0) {
+                val t = (player.currentPosition + (drag.x * 120).toLong()).coerceIn(0L, durMs)
+                player.seekTo(t); gestureHud = "⏩ ${fmtTime(t)}"
+            } else if (ch.position.x < size.width / 2f) {
+                val lp = act?.window?.attributes; val cb = (lp?.screenBrightness ?: 0.5f).let { if (it < 0f) 0.5f else it }
+                val nb = (cb - drag.y / 600f).coerceIn(0.05f, 1f); if (lp != null) { lp.screenBrightness = nb; act.window.attributes = lp }
+                gestureHud = "☀ ${(nb * 100).toInt()}%"
+            } else {
+                val mv = audioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC); val cv = audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC)
+                val st = if (drag.y < -18f) 1 else if (drag.y > 18f) -1 else 0
+                if (st != 0) audioMgr.setStreamVolume(AudioManager.STREAM_MUSIC, (cv + st).coerceIn(0, mv), 0)
+                gestureHud = "🔊 ${audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / mv.coerceAtLeast(1)}%"
+            }
+        }
+    }) {
+        AndroidView(modifier = Modifier.fillMaxSize(), factory = {
+            PlayerView(it).apply { this.player = player; useController = false; this.resizeMode = resizeMode }
+        }, update = { it.resizeMode = resizeMode })
+        if (isBuffering) Box(Modifier.align(Alignment.Center)) { BufferingAnimation("Буферизация...", bufPct) }
+        gestureHud?.let {
+            Text(it, color = Color.White, modifier = Modifier.align(Alignment.Center)
+                .background(Color(0xAA000000), RoundedCornerShape(12.dp)).padding(horizontal = 18.dp, vertical = 10.dp))
+        }
+        errText?.let { err ->
+            Column(Modifier.align(Alignment.Center).background(Color(0xCC1B1F26), RoundedCornerShape(14.dp)).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(err, color = Color(0xFFFF7675)); Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (embedUrl.isNotBlank()) Button(onClick = { player.pause(); forceWeb = true }) { Text("WebView") }
+                    Button(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(playUrl))) }) { Text("Внешний плеер") }
+                }
+            }
+        }
+        if (showHud) {
+            Row(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color(0x99000000)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) { Icon(Icons.Default.ArrowBack, null, tint = Color.White) }
+                Column(Modifier.weight(1f)) {
+                    Text(curTitle, color = Color.White, maxLines = 1)
+                    Text("${orient.label} • ${req.subtitle}", color = Color(0xFFB0BEC5), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+                if (!locked) {
+                    IconButton(onClick = { showTracks = true }) { Icon(Icons.Default.Subtitles, null, tint = Color.White) }
+                    IconButton(onClick = { resizeMode = if (resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT }) {
+                        Icon(Icons.Default.AspectRatio, null, tint = Color.White)
+                    }
+                    IconButton(onClick = { orient = OrientationMode.entries[(orient.ordinal + 1) % 3] }) {
+                        Icon(Icons.Default.ScreenRotation, null, tint = Color(0xFF00E5FF))
+                    }
+                }
+                IconButton(onClick = { locked = !locked }) { Icon(if (locked) Icons.Default.Lock else Icons.Default.LockOpen, null, tint = Color.White) }
+            }
+            if (!locked) Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Color(0xAA000000)).padding(10.dp)) {
+                if (durMs > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(fmtTime(posMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    Slider(value = posMs.toFloat(), onValueChange = { player.seekTo(it.toLong()) }, valueRange = 0f..durMs.toFloat().coerceAtLeast(1f), modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+                    Text(fmtTime(durMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { if (curIdx > 0) curIdx-- }, enabled = curIdx > 0) { Icon(Icons.Default.SkipPrevious, null, tint = Color.White) }
+                    IconButton(onClick = { player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)) }) { Icon(Icons.Default.Replay10, null, tint = Color.White) }
+                    IconButton(onClick = { if (isPlaying) player.pause() else player.play() }, modifier = Modifier.size(52.dp).background(Color(0xFF0D5AA7), CircleShape)) {
+                        Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Color.White)
+                    }
+                    IconButton(onClick = { player.seekTo(player.currentPosition + 10_000L) }) { Icon(Icons.Default.Forward10, null, tint = Color.White) }
+                    IconButton(onClick = { if (curIdx < req.queue.lastIndex) curIdx++ }, enabled = curIdx < req.queue.lastIndex) { Icon(Icons.Default.SkipNext, null, tint = Color.White) }
+                }
+            }
+        }
+        if (showTracks) AlertDialog(onDismissRequest = { showTracks = false }, title = { Text("Аудио / Субтитры") }, text = {
+            Column {
+                player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO || it.type == C.TRACK_TYPE_TEXT }.forEachIndexed { idx, g ->
+                    TextButton(onClick = {
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().addOverride(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
+                        showTracks = false
+                    }) { Text("${if (g.type == C.TRACK_TYPE_AUDIO) "Аудио" else "Субтитры"} #${idx + 1} (${g.getTrackFormat(0).language ?: "def"})") }
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { showTracks = false }) { Text("Закрыть") } })
+    }
+}

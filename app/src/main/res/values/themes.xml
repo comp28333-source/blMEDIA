@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.BlMedia" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#181C23</item>
+        <item name="android:statusBarColor">#0B4F8C</item>
+        <item name="android:navigationBarColor">#12161C</item>
+    </style>
+</resources>

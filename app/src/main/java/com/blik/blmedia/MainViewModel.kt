@@ -1,0 +1,239 @@
+package com.blik.blmedia
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.serialization.encodeToString
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    val db = BlMediaDb(app)
+    private val json = VodProviders.json
+
+    val services = MutableStateFlow(VodProviders.defaultServices)
+    val playlists = MutableStateFlow<List<IptvPlaylist>>(emptyList())
+    val selectedPlaylistId = MutableStateFlow(0L)
+    val channels = MutableStateFlow<List<IptvChannel>>(emptyList())
+    val vodFavorites = MutableStateFlow<List<VodItem>>(emptyList())
+    val history = MutableStateFlow<List<WatchHistoryItem>>(emptyList())
+    val defaultOrientation = MutableStateFlow(OrientationMode.LANDSCAPE)
+    val serverUrl = MutableStateFlow("")
+    val iptvGridMode = MutableStateFlow(true)
+    val iptvByCategory = MutableStateFlow(true)
+    val activePlayer = MutableStateFlow<PlayerPlayRequest?>(null)
+    val toastMsg = MutableStateFlow<String?>(null)
+    val checkingChannels = MutableStateFlow(false)
+    val catalogRows = MutableStateFlow<Map<String, List<VodItem>>>(emptyMap())
+    val catalogList = MutableStateFlow<List<VodItem>>(emptyList())
+    val catalogLoading = MutableStateFlow(false)
+    val detailsState = MutableStateFlow<VodDetails?>(null)
+    val detailsLoading = MutableStateFlow(false)
+    val searchResults = MutableStateFlow<List<VodItem>>(emptyList())
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val saved = db.getSetting("vod_services")
+                if (saved.isNotBlank()) services.value = json.decodeFromString(saved)
+            }
+            val orient = db.getSetting("orientation", "LANDSCAPE")
+            defaultOrientation.value = runCatching { OrientationMode.valueOf(orient) }.getOrDefault(OrientationMode.LANDSCAPE)
+            serverUrl.value = db.getSetting("server_url", "https://blik.lol/iptv.m3u")
+            iptvGridMode.value = db.getSetting("iptv_grid", "1") == "1"
+            iptvByCategory.value = db.getSetting("iptv_cat", "1") == "1"
+            vodFavorites.value = db.getVodFavorites()
+            history.value = db.getHistory()
+            initPlaylists()
+        }
+    }
+    private suspend fun initPlaylists() {
+        var pls = db.getPlaylists()
+        if (pls.isEmpty()) {
+            val id = db.upsertPlaylist(IptvPlaylist(0, "Встроенный blMEDIA ТВ", "builtin", isBuiltIn = true, autoUpdate = true))
+            db.replacePlaylistChannels(id, IptvManager.seedFallbackChannels(id))
+            pls = db.getPlaylists()
+            playlists.value = pls
+            selectedPlaylistId.value = id
+            channels.value = db.getChannels(id)
+            syncBuiltIn(id)
+        } else {
+            playlists.value = pls
+            val first = pls.first().id
+            selectedPlaylistId.value = first
+            channels.value = db.getChannels(first)
+            pls.firstOrNull { it.isBuiltIn && it.autoUpdate }?.let {
+                if (System.currentTimeMillis() - it.lastUpdated > 6 * 3600_000L) syncBuiltIn(it.id)
+            }
+        }
+    }
+
+    
+    fun syncServerPlaylist(customUrl: String? = null) {
+        val u = (customUrl ?: serverUrl.value).trim().ifBlank { "https://blik.lol/iptv.m3u" }
+        importM3uUrl("Серверный плейлист", u, isServer = true)
+    }
+
+    fun syncBuiltIn(playlistId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val fresh = IptvManager.fetchBuiltInPlaylist(playlistId)
+            db.replacePlaylistChannels(playlistId, fresh)
+            playlists.value.firstOrNull { it.id == playlistId }?.let {
+                db.upsertPlaylist(it.copy(lastUpdated = System.currentTimeMillis()))
+            }
+            playlists.value = db.getPlaylists()
+            if (selectedPlaylistId.value == playlistId) channels.value = db.getChannels(playlistId)
+            toastMsg.value = "ТВ-плейлист обновлён (${fresh.size} кан.)"
+        }
+    }
+    fun openServiceHome(service: VodService) {
+        catalogLoading.value = true; catalogRows.value = emptyMap()
+        viewModelScope.launch {
+            val cats = listOf("all", "films", "series", "cartoons", "anime", "doramy")
+            val res = coroutineScope {
+                cats.map { cid -> async { cid to VodProviders.loadCatalog(service, cid).take(14) } }.awaitAll()
+                    .filter { it.second.isNotEmpty() }.toMap()
+            }
+            catalogRows.value = res
+            catalogLoading.value = false
+        }
+    }
+
+    fun openCategoryGrid(service: VodService, catId: String) {
+        catalogLoading.value = true; catalogList.value = emptyList()
+        viewModelScope.launch {
+            catalogList.value = VodProviders.loadCatalog(service, catId)
+            catalogLoading.value = false
+        }
+    }
+
+    fun searchVod(query: String, targetService: VodService? = null) {
+        if (query.isBlank()) return
+        catalogLoading.value = true; searchResults.value = emptyList()
+        viewModelScope.launch {
+            val targets = targetService?.let { listOf(it) } ?: services.value.filter { it.enabled }.take(6)
+            searchResults.value = coroutineScope {
+                targets.map { s -> async { VodProviders.search(s, query) } }.awaitAll().flatten()
+            }
+            catalogLoading.value = false
+        }
+    }
+    fun openDetails(item: VodItem) {
+        detailsLoading.value = true; detailsState.value = VodDetails(item)
+        viewModelScope.launch {
+            detailsState.value = VodProviders.loadDetails(item)
+            detailsLoading.value = false
+        }
+    }
+
+    fun toggleVodFav(item: VodItem) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.toggleVodFavorite(item)
+            vodFavorites.value = db.getVodFavorites()
+        }
+    }
+
+    private fun saveServices(list: List<VodService>) {
+        services.value = list
+        viewModelScope.launch(Dispatchers.IO) { db.setSetting("vod_services", json.encodeToString(list)) }
+    }
+
+    fun toggleServiceEnabled(id: String) = saveServices(services.value.map { if (it.id == id) it.copy(enabled = !it.enabled) else it })
+    fun toggleServicePinned(id: String) = saveServices(services.value.map { if (it.id == id) it.copy(pinnedOnHome = !it.pinnedOnHome) else it })
+    fun updateServiceUrl(id: String, url: String) = saveServices(services.value.map { if (it.id == id) it.copy(baseUrl = url.trim()) else it })
+    fun resetServices() = saveServices(VodProviders.defaultServices)
+    fun setOrientation(mode: OrientationMode) {
+        defaultOrientation.value = mode
+        viewModelScope.launch(Dispatchers.IO) { db.setSetting("orientation", mode.name) }
+    }
+    fun selectPlaylist(id: Long) {
+        selectedPlaylistId.value = id
+        viewModelScope.launch(Dispatchers.IO) { channels.value = db.getChannels(id) }
+    }
+
+    fun toggleIptvGrid() { iptvGridMode.value = !iptvGridMode.value; viewModelScope.launch(Dispatchers.IO) { db.setSetting("iptv_grid", if (iptvGridMode.value) "1" else "0") } }
+    fun toggleIptvCat() { iptvByCategory.value = !iptvByCategory.value; viewModelScope.launch(Dispatchers.IO) { db.setSetting("iptv_cat", if (iptvByCategory.value) "1" else "0") } }
+
+    fun importM3uText(name: String, text: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val id = db.upsertPlaylist(IptvPlaylist(0, name.ifBlank { "Мой M3U" }, "local", lastUpdated = System.currentTimeMillis()))
+            val chs = IptvManager.parseM3u(text, id)
+            db.replacePlaylistChannels(id, chs)
+            playlists.value = db.getPlaylists(); selectedPlaylistId.value = id; channels.value = db.getChannels(id)
+            toastMsg.value = "Импортировано ${chs.size} каналов"
+        }
+    }
+
+    fun importM3uUrl(name: String, url: String, isServer: Boolean = false) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (isServer) { db.setSetting("server_url", url); serverUrl.value = url }
+            val id = db.upsertPlaylist(IptvPlaylist(0, name.ifBlank { "URL Плейлист" }, url, isServerSource = isServer, lastUpdated = System.currentTimeMillis()))
+            val chs = IptvManager.fetchFromUrl(url, id)
+            if (chs.isEmpty()) { toastMsg.value = "Не удалось загрузить M3U"; return@launch }
+            db.replacePlaylistChannels(id, chs)
+            playlists.value = db.getPlaylists(); selectedPlaylistId.value = id; channels.value = db.getChannels(id)
+            toastMsg.value = "Загружено ${chs.size} каналов"
+        }
+    }
+    fun saveChannel(ch: IptvChannel) = viewModelScope.launch(Dispatchers.IO) { db.upsertChannel(ch); channels.value = db.getChannels(selectedPlaylistId.value) }
+    fun deleteChannel(id: Long) = viewModelScope.launch(Dispatchers.IO) { db.deleteChannel(id); channels.value = db.getChannels(selectedPlaylistId.value) }
+    fun toggleChannelFav(ch: IptvChannel) = viewModelScope.launch(Dispatchers.IO) { db.toggleChannelFavorite(ch.id, !ch.isFavorite); channels.value = db.getChannels(selectedPlaylistId.value) }
+    fun deletePlaylist(id: Long) = viewModelScope.launch(Dispatchers.IO) {
+        db.deletePlaylist(id); val pls = db.getPlaylists(); playlists.value = pls
+        val next = pls.firstOrNull()?.id ?: 0L; selectedPlaylistId.value = next; channels.value = db.getChannels(next)
+    }
+
+    fun checkChannelsAvailability() {
+        if (checkingChannels.value) return
+        checkingChannels.value = true
+        val list = channels.value.take(80)
+        viewModelScope.launch(Dispatchers.IO) {
+            val sem = kotlinx.coroutines.sync.Semaphore(8)
+            coroutineScope {
+                list.map { ch ->
+                    async {
+                        sem.acquire()
+                        try {
+                            val st = IptvManager.checkStreamAlive(ch.streamUrl)
+                            db.updateChannelStatus(ch.id, st)
+                        } finally { sem.release() }
+                    }
+                }.awaitAll()
+            }
+            channels.value = db.getChannels(selectedPlaylistId.value)
+            checkingChannels.value = false
+            toastMsg.value = "Проверка каналов завершена"
+        }
+    }
+    fun playVod(item: VodItem, trans: VodTranslation, epIdx: Int) {
+        val q = trans.episodes.map {
+            PlayQueueItem("${item.serviceId}:${item.id}:${trans.name}:s${it.season}e${it.episode}",
+                "${item.title} — ${it.title}", trans.name, it.streamUrl, it.embedUrl, it.season, it.episode)
+        }
+        val cur = q.getOrNull(epIdx) ?: return
+        activePlayer.value = PlayerPlayRequest(cur.mediaKey, item.title, "${trans.name} • ${cur.title}",
+            cur.streamUrl, cur.embedUrl, item.posterUrl, emptyMap(), q, epIdx, item.serviceId, item.id, trans.name)
+    }
+
+    fun playChannel(ch: IptvChannel, list: List<IptvChannel>) {
+        val q = list.map { PlayQueueItem("iptv:${it.streamUrl}", it.name, it.groupTitle, it.streamUrl) }
+        val idx = list.indexOfFirst { it.id == ch.id }.coerceAtLeast(0)
+        activePlayer.value = PlayerPlayRequest("iptv:${ch.streamUrl}", ch.name, ch.groupTitle, ch.streamUrl, "", ch.logoUrl, emptyMap(), q, idx)
+    }
+
+    fun playExternal(url: String, title: String = "Внешнее видео") {
+        activePlayer.value = PlayerPlayRequest("ext:$url", title, "Системный поток", url)
+    }
+
+    fun closePlayer() { activePlayer.value = null; viewModelScope.launch(Dispatchers.IO) { history.value = db.getHistory() } }
+    suspend fun getSavedPos(key: String): Long = withContext(Dispatchers.IO) { db.getPositionMs(key) }
+    fun saveProgress(req: PlayerPlayRequest, posMs: Long, durMs: Long) {
+        if (posMs < 1000L) return
+        val cur = req.queue.getOrNull(req.currentIndex)
+        viewModelScope.launch(Dispatchers.IO) {
+            db.saveProgress(WatchHistoryItem(req.mediaKey, req.title, req.subtitle, req.serviceId, req.itemId,
+                req.streamUrl, req.posterUrl, posMs, durMs, cur?.season ?: 1, cur?.episode ?: 1, req.translation))
+        }
+    }
+    fun clearHistory() = viewModelScope.launch(Dispatchers.IO) { db.clearHistory(); history.value = emptyList() }
+}

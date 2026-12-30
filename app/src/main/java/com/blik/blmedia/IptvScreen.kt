@@ -1,0 +1,192 @@
+package com.blik.blmedia
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import coil.compose.AsyncImage
+
+private val TvBg = Color(0xFF232528)
+private val TvCard = Color(0xFF323539)
+private val TvCatSel = Color(0xFF4993B3)
+
+@Composable
+fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
+    val playlists by vm.playlists.collectAsState()
+    val selPlId by vm.selectedPlaylistId.collectAsState()
+    val channels by vm.channels.collectAsState()
+    val gridMode by vm.iptvGridMode.collectAsState()
+    val byCat by vm.iptvByCategory.collectAsState()
+    val checking by vm.checkingChannels.collectAsState()
+    val srvUrl by vm.serverUrl.collectAsState()
+    var tab by remember { mutableIntStateOf(2) }
+    var search by remember { mutableStateOf("") }
+    var showSearch by remember { mutableStateOf(false) }
+    var showPlMenu by remember { mutableStateOf(false) }
+    var showImport by remember { mutableStateOf(false) }
+    var editCh by remember { mutableStateOf<IptvChannel?>(null) }
+    var showExport by remember { mutableStateOf(false) }
+    val curPl = playlists.firstOrNull { it.id == selPlId }
+
+    Column(Modifier.fillMaxSize().background(TvBg)) {
+        Row(Modifier.fillMaxWidth().background(BlBlue).padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBackHome) { Icon(Icons.Default.ArrowBack, null, tint = Color.White) }
+            Box(Modifier.weight(1f).clickable { showPlMenu = true }) {
+                Text(curPl?.name ?: "IPTV", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                DropdownMenu(expanded = showPlMenu, onDismissRequest = { showPlMenu = false }) {
+                    playlists.forEach { p ->
+                        DropdownMenuItem(text = { Text(p.name) }, onClick = { vm.selectPlaylist(p.id); showPlMenu = false },
+                            trailingIcon = { if (!p.isBuiltIn) IconButton(onClick = { vm.deletePlaylist(p.id) }) { Icon(Icons.Default.Delete, null) } })
+                    }
+                    HorizontalDivider()
+                    DropdownMenuItem(text = { Text("Добавить / Вставить M3U") }, onClick = { showPlMenu = false; showImport = true })
+                    DropdownMenuItem(text = { Text("Экспорт текущего M3U") }, onClick = { showPlMenu = false; showExport = true })
+                }
+            }
+            IconButton(onClick = { showSearch = !showSearch }) { Icon(Icons.Default.Search, null, tint = Color.White) }
+            IconButton(onClick = { vm.toggleIptvGrid() }) { Icon(if (gridMode) Icons.Default.ViewList else Icons.Default.GridView, null, tint = Color.White) }
+            IconButton(onClick = { vm.toggleIptvCat() }) { Icon(Icons.Default.Category, null, tint = if (byCat) Color(0xFF00E5FF) else Color.White) }
+            IconButton(onClick = { vm.checkChannelsAvailability() }) {
+                if (checking) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                else Icon(Icons.Default.Verified, null, tint = Color.White)
+            }
+            IconButton(onClick = {
+                if (curPl?.isBuiltIn == true) vm.syncBuiltIn(curPl.id)
+                else if (curPl?.isServerSource == true) vm.syncServerPlaylist(curPl.url)
+                else showImport = true
+            }) { Icon(Icons.Default.Refresh, null, tint = Color.White) }
+            IconButton(onClick = { editCh = IptvChannel(0, selPlId, "", "Общие", "", "") }) { Icon(Icons.Default.Add, null, tint = Color.White) }
+        }
+        if (showSearch) OutlinedTextField(search, { search = it }, placeholder = { Text("Поиск канала...") },
+            singleLine = true, modifier = Modifier.fillMaxWidth().padding(8.dp),
+            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White))
+        TabRow(selectedTabIndex = tab, containerColor = BlBlue, contentColor = Color.White) {
+            listOf("ИЗБРАННОЕ", "ВСЕ КАНАЛЫ", "КАТЕГОРИИ").forEachIndexed { idx, t ->
+                Tab(selected = tab == idx, onClick = { tab = idx }, text = { Text(t, style = MaterialTheme.typography.labelMedium) })
+            }
+        }
+        val filtered = remember(channels, search, tab) {
+            channels.filter { (tab != 0 || it.isFavorite) && (search.isBlank() || it.name.contains(search, true)) }
+        }
+        val groups = remember(filtered) { filtered.groupBy { it.groupTitle } }
+        var selCat by remember(groups.keys.toList()) { mutableStateOf(groups.keys.firstOrNull().orEmpty()) }
+        val shown = if (tab == 2 && byCat) groups[selCat].orEmpty() else filtered
+        Row(Modifier.fillMaxSize()) {
+            if (tab == 2 && byCat) LazyColumn(Modifier.width(136.dp).fillMaxHeight().background(Color(0xFF1B1D20)).padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(groups.keys.toList()) { g ->
+                    val cnt = groups[g]?.size ?: 0
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(if (g == selCat) TvCatSel else TvCard)
+                        .clickable { selCat = g }.padding(10.dp)) {
+                        Text(g, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                        Text("$cnt кан.", color = Color(0xFFD0D7DE), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            if (gridMode) LazyVerticalGrid(columns = GridCells.Adaptive(130.dp), contentPadding = PaddingValues(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                items(shown, key = { it.id }) { ch ->
+                    ChannelTile(ch, { vm.playChannel(ch, shown) }, { vm.toggleChannelFav(ch) }, { editCh = ch })
+                }
+            } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(shown, key = { it.id }) { ch ->
+                    ChannelRow(ch, { vm.playChannel(ch, shown) }, { vm.toggleChannelFav(ch) }, { editCh = ch })
+                }
+            }
+        }
+    }
+    if (showImport) ImportM3uDialog(srvUrl, { showImport = false }, { n, t -> vm.importM3uText(n, t); showImport = false },
+        { n, u, srv -> vm.importM3uUrl(n, u, srv); showImport = false })
+    editCh?.let { ch -> EditChannelDialog(ch, { editCh = null }, { vm.saveChannel(it); editCh = null }, { vm.deleteChannel(ch.id); editCh = null }) }
+    if (showExport) ExportM3uDialog(channels) { showExport = false }
+}
+
+@Composable
+fun ChannelTile(ch: IptvChannel, onPlay: () -> Unit, onFav: () -> Unit, onEdit: () -> Unit) {
+    val dot = when (ch.status) { ChannelStatus.ONLINE -> Color(0xFF00E676); ChannelStatus.OFFLINE -> Color(0xFFFF5252); else -> Color.Gray }
+    Column(Modifier.clip(RoundedCornerShape(4.dp)).background(TvCard).clickable(onClick = onPlay).padding(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (ch.logoUrl.isNotBlank()) AsyncImage(ch.logoUrl, null, contentScale = ContentScale.Fit, modifier = Modifier.size(40.dp))
+            else Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Text(ch.name.take(1).uppercase(), color = Color(0xFF81D4FA), fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.size(8.dp).background(dot, CircleShape))
+            IconButton(onClick = onFav, modifier = Modifier.size(26.dp)) { Icon(if (ch.isFavorite) Icons.Default.Star else Icons.Default.StarBorder, null, tint = Color(0xFFFFD54F), modifier = Modifier.size(18.dp)) }
+            IconButton(onClick = onEdit, modifier = Modifier.size(26.dp)) { Icon(Icons.Default.Edit, null, tint = Color.LightGray, modifier = Modifier.size(16.dp)) }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(ch.name, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+fun ChannelRow(ch: IptvChannel, onPlay: () -> Unit, onFav: () -> Unit, onEdit: () -> Unit) {
+    val dot = when (ch.status) { ChannelStatus.ONLINE -> Color(0xFF00E676); ChannelStatus.OFFLINE -> Color(0xFFFF5252); else -> Color.Gray }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(TvCard).clickable(onClick = onPlay).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(9.dp).background(dot, CircleShape)); Spacer(Modifier.width(10.dp))
+        Text(ch.name, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(ch.groupTitle, color = Color.Gray, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(end = 8.dp))
+        IconButton(onClick = onFav, modifier = Modifier.size(28.dp)) { Icon(if (ch.isFavorite) Icons.Default.Star else Icons.Default.StarBorder, null, tint = Color(0xFFFFD54F)) }
+        IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.Edit, null, tint = Color.LightGray) }
+    }
+}
+
+@Composable
+fun ImportM3uDialog(defSrv: String, onDismiss: () -> Unit, onText: (String, String) -> Unit, onUrl: (String, String, Boolean) -> Unit) {
+    var name by remember { mutableStateOf("Мой плейлист") }
+    var url by remember { mutableStateOf(defSrv.ifBlank { "https://blik.lol/iptv.m3u" }) }
+    var raw by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Загрузить / Вставить M3U") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(name, { name = it }, label = { Text("Название") }, singleLine = true)
+            OutlinedTextField(url, { url = it }, label = { Text("URL плейлиста (сервер)") }, singleLine = true)
+            Button(onClick = { onUrl(name, url, true) }, modifier = Modifier.fillMaxWidth()) { Text("Загрузить по URL (автосервер)") }
+            OutlinedTextField(raw, { raw = it }, label = { Text("Или вставьте текст #EXTM3U") }, maxLines = 4)
+        }
+    }, confirmButton = { Button(onClick = { if (raw.isNotBlank()) onText(name, raw) }) { Text("Импорт текста") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } })
+}
+
+@Composable
+fun EditChannelDialog(ch: IptvChannel, onDismiss: () -> Unit, onSave: (IptvChannel) -> Unit, onDelete: () -> Unit) {
+    var n by remember { mutableStateOf(ch.name) }
+    var g by remember { mutableStateOf(ch.groupTitle) }
+    var u by remember { mutableStateOf(ch.streamUrl) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (ch.id == 0L) "Новый канал" else "Редактировать канал") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(n, { n = it }, label = { Text("Название") }, singleLine = true)
+            OutlinedTextField(g, { g = it }, label = { Text("Категория") }, singleLine = true)
+            OutlinedTextField(u, { u = it }, label = { Text("URL потока") }, singleLine = true)
+        }
+    }, confirmButton = { Button(onClick = { if (n.isNotBlank() && u.isNotBlank()) onSave(ch.copy(name = n, groupTitle = g, streamUrl = u)) }) { Text("Сохранить") } },
+        dismissButton = {
+            Row {
+                if (ch.id > 0) TextButton(onClick = onDelete) { Text("Удалить", color = Color.Red) }
+                TextButton(onClick = onDismiss) { Text("Отмена") }
+            }
+        })
+}
+
+@Composable
+fun ExportM3uDialog(channels: List<IptvChannel>, onDismiss: () -> Unit) {
+    val clip = LocalClipboardManager.current
+    val txt = remember(channels) { IptvManager.exportM3u(channels) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Экспорт M3U") }, text = {
+        OutlinedTextField(txt, {}, readOnly = true, maxLines = 8)
+    }, confirmButton = { Button(onClick = { clip.setText(AnnotatedString(txt)); onDismiss() }) { Text("Копировать") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } })
+}
