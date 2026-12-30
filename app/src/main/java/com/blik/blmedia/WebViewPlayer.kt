@@ -8,10 +8,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
@@ -24,7 +25,7 @@ fun WebViewEmbedPlayer(url: String, title: String, onToggleOrientation: () -> Un
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 settings.apply {
                     javaScriptEnabled = true; domStorageEnabled = true; useWideViewPort = true
-                    loadWithOverviewMode = false; mediaPlaybackRequiresUserGesture = false
+                    loadWithOverviewMode = true; mediaPlaybackRequiresUserGesture = false
                     mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW; safeBrowsingEnabled = false
                 }
                 webChromeClient = WebChromeClient()
@@ -37,10 +38,11 @@ fun WebViewEmbedPlayer(url: String, title: String, onToggleOrientation: () -> Un
                 loadUrl(url)
             }
         })
-        Row(Modifier.align(Alignment.TopStart).padding(10.dp).background(Color(0x99000000)), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color(0x99000000)).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.Default.ArrowBack, null, tint = Color.White) }
-            Text(title, color = Color.White, maxLines = 1, modifier = Modifier.weight(1f, false).padding(end = 8.dp))
-            IconButton(onClick = onToggleOrientation) { Icon(Icons.Default.ScreenRotation, null, tint = Color.White) }
+            Text(title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 6.dp))
+            IconButton(onClick = onToggleOrientation) { Icon(Icons.Default.ScreenRotation, null, tint = Color(0xFF00E5FF)) }
+            IconButton(onClick = onClose) { Icon(Icons.Default.Close, null, tint = Color.White) }
         }
     }
 }

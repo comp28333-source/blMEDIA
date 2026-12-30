@@ -146,6 +146,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         defaultOrientation.value = mode
         viewModelScope.launch(Dispatchers.IO) { db.setSetting("orientation", mode.name) }
     }
+    
+    fun enableBuiltInPlaylist() {
+        viewModelScope.launch(Dispatchers.IO) {
+            var b = db.getPlaylists().firstOrNull { it.isBuiltIn }
+            if (b == null) {
+                val id = db.upsertPlaylist(IptvPlaylist(0, "Встроенный blMEDIA ТВ", "builtin", isBuiltIn = true, autoUpdate = true))
+                db.replacePlaylistChannels(id, IptvManager.seedFallbackChannels(id))
+                b = db.getPlaylists().first { it.id == id }
+                syncBuiltIn(id)
+            }
+            playlists.value = db.getPlaylists()
+            selectedPlaylistId.value = b.id
+            channels.value = db.getChannels(b.id)
+        }
+    }
+
     fun selectPlaylist(id: Long) {
         selectedPlaylistId.value = id
         viewModelScope.launch(Dispatchers.IO) { channels.value = db.getChannels(id) }

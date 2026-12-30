@@ -54,6 +54,7 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
                             trailingIcon = { if (!p.isBuiltIn) IconButton(onClick = { vm.deletePlaylist(p.id) }) { Icon(Icons.Default.Delete, null) } })
                     }
                     HorizontalDivider()
+                    DropdownMenuItem(text = { Text("★ Включить встроенный blMEDIA ТВ") }, onClick = { vm.enableBuiltInPlaylist(); showPlMenu = false })
                     DropdownMenuItem(text = { Text("Добавить / Вставить M3U") }, onClick = { showPlMenu = false; showImport = true })
                     DropdownMenuItem(text = { Text("Экспорт текущего M3U") }, onClick = { showPlMenu = false; showExport = true })
                 }

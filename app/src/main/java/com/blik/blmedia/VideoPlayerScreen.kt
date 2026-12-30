@@ -31,6 +31,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -95,9 +96,16 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
         WebViewEmbedPlayer(embedUrl, curTitle, { orient = OrientationMode.entries[(orient.ordinal + 1) % 3] }, onClose)
         return
     }
+    val cleanPair = remember(playUrl) {
+        val i = playUrl.indexOf("|")
+        if (i < 0) playUrl to emptyMap() else playUrl.substring(0, i) to playUrl.substring(i + 1).split("&").mapNotNull {
+            val kv = it.split("=", limit = 2); if (kv.size == 2) kv[0].trim() to kv[1].trim() else null
+        }.toMap()
+    }
+    val cleanUrl = cleanPair.first
+    val okFactory = remember { OkHttpDataSource.Factory(NetClient.mediaHttp).setUserAgent(NetClient.UA) }
     val player = remember {
-        val ok = OkHttpDataSource.Factory(NetClient.http).setUserAgent(NetClient.UA)
-        ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, ok))).build().apply { playWhenReady = true }
+        ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, okFactory))).build().apply { playWhenReady = true }
     }
     var isBuffering by remember { mutableStateOf(true) }
     var bufPct by remember { mutableIntStateOf(0) }
@@ -105,17 +113,25 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
     var posMs by remember { mutableLongStateOf(0L) }
     var durMs by remember { mutableLongStateOf(0L) }
     var errText by remember { mutableStateOf<String?>(null) }
+    var retriedHls by remember(cleanUrl) { mutableStateOf(false) }
 
     LaunchedEffect(playUrl) {
         errText = null; isBuffering = true
-        player.setMediaItem(MediaItem.fromUri(playUrl)); player.prepare()
+        okFactory.setDefaultRequestProperties(req.headers + cleanPair.second)
+        player.setMediaItem(MediaItem.fromUri(cleanUrl)); player.prepare()
         val saved = vm.getSavedPos(curKey); if (saved > 3000L) player.seekTo(saved)
     }
     DisposableEffect(player) {
         val lst = object : Player.Listener {
             override fun onPlaybackStateChanged(s: Int) { isBuffering = (s == Player.STATE_BUFFERING) }
             override fun onIsPlayingChanged(p: Boolean) { isPlaying = p }
-            override fun onPlayerError(e: PlaybackException) { errText = e.localizedMessage ?: "Ошибка потока"; isBuffering = false }
+            override fun onPlayerError(e: PlaybackException) {
+                if (!retriedHls && !cleanUrl.contains(".m3u8", true)) {
+                    retriedHls = true
+                    player.setMediaSource(HlsMediaSource.Factory(DefaultDataSource.Factory(ctx, okFactory)).createMediaSource(MediaItem.fromUri(cleanUrl)))
+                    player.prepare()
+                } else { errText = "${e.errorCodeName}: ${e.cause?.localizedMessage ?: e.localizedMessage}"; isBuffering = false }
+            }
         }
         player.addListener(lst)
         onDispose { vm.saveProgress(req.copy(mediaKey = curKey, streamUrl = playUrl, currentIndex = curIdx), player.currentPosition, player.duration); player.release() }
@@ -196,6 +212,7 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
                     }
                 }
                 IconButton(onClick = { locked = !locked }) { Icon(if (locked) Icons.Default.Lock else Icons.Default.LockOpen, null, tint = Color.White) }
+                IconButton(onClick = onClose) { Icon(Icons.Default.Close, null, tint = Color.White) }
             }
             if (!locked) Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Color(0xAA000000)).padding(10.dp)) {
                 if (durMs > 0) Row(verticalAlignment = Alignment.CenterVertically) {
