@@ -1,6 +1,6 @@
 package com.blik.blmedia
 
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.*
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import org.jsoup.Jsoup
@@ -135,6 +135,31 @@ object VodProviders {
         }
     }
 
+    private fun rezkaMirrors(base: String) = listOf(base, "https://hdrezka.ag", "https://hdrezka.me", "https://rezka.ag", "https://hdrezka.tv").distinct()
+    private fun filmixMirrors(base: String) = listOf(base, "https://filmix.my", "https://filmix.ac", "https://filmix.fm").distinct()
+
+    private fun fetchWithMirrors(url: String, mirrors: List<String>): Pair<String, String>? {
+        val path = Regex("""^https?://[^/]+""").replace(url, "")
+        for (m in mirrors) {
+            val u = m.trimEnd('/') + path
+            val h = NetClient.getText(u)
+            if (!h.isNullOrBlank() && h.length > 1500 && !h.contains("Just a moment", true)) return u to h
+        }
+        return null
+    }
+
+    private fun extractFilmixStreams(item: VodItem): List<VodTranslation> {
+        val id = Regex("""/(\d+)-""").find(item.pageUrl)?.groupValues?.get(1) ?: return emptyList()
+        for (m in filmixMirrors(Regex("""https?://[^/]+""").find(item.pageUrl)?.value ?: "https://filmix.my")) {
+            val res = NetClient.postForm("${m.trimEnd('/')}/api/movies/player_data",
+                mapOf("post_id" to id, "showfull" to "true"),
+                mapOf("Referer" to item.pageUrl, "X-Requested-With" to "XMLHttpRequest")) ?: continue
+            val urls = streamRe.findAll(res).map { it.value.replace("\\/", "/") }.distinct().take(6).toList()
+            if (urls.isNotEmpty()) return listOf(VodTranslation("Filmix HD", urls.mapIndexed { i, u -> VodEpisode("fx_$i", "Поток ${i + 1}", 1, i + 1, streamUrl = u) }))
+        }
+        return emptyList()
+    }
+
     private fun decodeRezka(s: String): List<VodEpisode> {
         if (!s.startsWith("#h")) return emptyList()
         var c = s.drop(2).replace("//_//", "")
@@ -147,20 +172,33 @@ object VodProviders {
         }
     }
 
-    private fun extractRezkaStreams(item: VodItem, html: String): List<VodTranslation> {
-        val base = Regex("""https?://[^/]+""").find(item.pageUrl)?.value ?: return emptyList()
-        val id = Regex("""data-id="(\d+)"""").find(html)?.groupValues?.get(1)
-            ?: Regex("""/(\d+)-""").find(item.pageUrl)?.groupValues?.get(1) ?: return emptyList()
-        val trs = Jsoup.parse(html).select("li.b-translator__item[data-translator_id]").map {
-            it.attr("data-translator_id") to it.text().trim()
-        }.ifEmpty { listOf("238" to "Озвучка", "56" to "Дубляж") }
-        return trs.take(4).mapNotNull { (tid, tname) ->
-            val res = NetClient.postForm("$base/ajax/get_cdn_series/?t=${System.currentTimeMillis()}",
-                mapOf("id" to id, "translator_id" to tid, "action" to "get_movie"),
-                mapOf("Referer" to item.pageUrl, "X-Requested-With" to "XMLHttpRequest")) ?: return@mapNotNull null
-            val urlStr = runCatching { json.parseToJsonElement(res).jsonObject["url"]?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty()
-            val eps = decodeRezka(urlStr)
-            if (eps.isNotEmpty()) VodTranslation(tname, eps) else null
+    private suspend fun extractRezkaStreams(item: VodItem, html: String, pageUrl: String): List<VodTranslation> = coroutineScope {
+        val base = Regex("""https?://[^/]+""").find(pageUrl)?.value ?: return@coroutineScope emptyList()
+        val doc = Jsoup.parse(html)
+        val id = Regex("""data-id="(\d+)"""").find(html)?.groupValues?.get(1) ?: Regex("""/(\d+)-""").find(pageUrl)?.groupValues?.get(1) ?: return@coroutineScope emptyList()
+        val trs = doc.select("li.b-translator__item[data-translator_id]").map { it.attr("data-translator_id") to it.text().trim() }.ifEmpty { listOf("238" to "Озвучка") }
+        val epEls = doc.select("li.b-simple_episode__item[data-season_id][data-episode_id]")
+        trs.take(3).mapNotNull { (tid, tname) ->
+            if (epEls.isNotEmpty()) {
+                val eps = epEls.take(12).map { el ->
+                    val sNum = el.attr("data-season_id").toIntOrNull() ?: 1
+                    val eNum = el.attr("data-episode_id").toIntOrNull() ?: 1
+                    async {
+                        val r = NetClient.postForm("$base/ajax/get_cdn_series/?t=${System.currentTimeMillis()}",
+                            mapOf("id" to id, "translator_id" to tid, "season" to "$sNum", "episode" to "$eNum", "action" to "get_stream"),
+                            mapOf("Referer" to pageUrl, "X-Requested-With" to "XMLHttpRequest"))
+                        val u = r?.let { runCatching { json.parseToJsonElement(it).jsonObject["url"]?.jsonPrimitive?.contentOrNull }.getOrNull() }.orEmpty()
+                        decodeRezka(u).lastOrNull()?.copy(id = "s${sNum}e${eNum}", title = "Сезон $sNum • Серия $eNum", season = sNum, episode = eNum)
+                    }
+                }.awaitAll().filterNotNull()
+                if (eps.isNotEmpty()) VodTranslation(tname, eps) else null
+            } else {
+                val r = NetClient.postForm("$base/ajax/get_cdn_series/?t=${System.currentTimeMillis()}",
+                    mapOf("id" to id, "translator_id" to tid, "action" to "get_movie"),
+                    mapOf("Referer" to pageUrl, "X-Requested-With" to "XMLHttpRequest")) ?: return@mapNotNull null
+                val u = runCatching { json.parseToJsonElement(r).jsonObject["url"]?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty()
+                val eps = decodeRezka(u); if (eps.isNotEmpty()) VodTranslation(tname, eps) else null
+            }
         }
     }
 
@@ -171,30 +209,47 @@ object VodProviders {
         else listOf(VodEpisode("emb", "Плеер (WebView)", 1, 1, embedUrl = iframeUrl))
     }
 
-    private fun parseHtmlDetails(item: VodItem): VodDetails {
-        val html = NetClient.getText(item.pageUrl) ?: return VodDetails(item, "Проверьте зеркало в Настройках.")
-        val doc = Jsoup.parse(html, item.pageUrl)
-        val desc = doc.selectFirst("div.b-post__description_text, div.full-text, div.description, p.desc")?.text()?.trim()
-            ?: doc.select("meta[name=description]").attr("content")
-        val rezka = if (item.serviceId == "hdrezka") extractRezkaStreams(item, html) else emptyList()
-        if (rezka.isNotEmpty()) return VodDetails(item, desc, rezka)
-        val direct = streamRe.findAll(html).map { it.value.replace("\\/", "/") }.distinct().take(6).toList()
-        val iframes = doc.select("iframe[src], iframe[data-src], [data-frame]").mapNotNull {
-            val s = it.absUrl("src").ifBlank { it.absUrl("data-src") }.ifBlank { it.attr("data-frame") }
-            val fixed = if (s.startsWith("//")) "https:$s" else s
-            if (fixed.startsWith("http") && !fixed.contains("google") && !fixed.contains("youtube.com/embed")) fixed else null
-        }.distinct().take(4)
-        val eps = direct.mapIndexed { i, u -> VodEpisode("d_$i", "Поток ${i + 1}", 1, i + 1, streamUrl = u) } +
-            iframes.flatMap { extractIframeStreams(it, item.pageUrl) }
-        val trs = if (eps.isNotEmpty()) listOf(VodTranslation(item.serviceId.uppercase(), eps))
-        else listOf(VodTranslation("Источник (WebView)", listOf(VodEpisode("web", "Открыть плеер на сайте", 1, 1, embedUrl = item.pageUrl))))
-        return VodDetails(item, desc, trs)
+    private suspend fun parseHtmlDetails(item: VodItem, allowCross: Boolean = true): VodDetails {
+        if (item.serviceId == "filmix") {
+            val fx = extractFilmixStreams(item)
+            if (fx.isNotEmpty()) return VodDetails(item, "", fx)
+        }
+        val fetched = if (item.serviceId == "hdrezka") fetchWithMirrors(item.pageUrl, rezkaMirrors(item.baseUrlOrDef())) else NetClient.getText(item.pageUrl)?.let { item.pageUrl to it }
+        if (fetched != null) {
+            val (pUrl, html) = fetched; val doc = Jsoup.parse(html, pUrl)
+            val desc = doc.selectFirst("div.b-post__description_text, div.full-text, div.description, p.desc")?.text()?.trim().orEmpty()
+            val rz = if (item.serviceId == "hdrezka") extractRezkaStreams(item, html, pUrl) else emptyList()
+            if (rz.isNotEmpty()) return VodDetails(item, desc, rz)
+            val direct = streamRe.findAll(html).map { it.value.replace("\\/", "/") }.distinct().take(6).toList()
+            val iframes = doc.select("iframe[src], iframe[data-src], [data-frame]").mapNotNull {
+                val s = it.absUrl("src").ifBlank { it.absUrl("data-src") }.ifBlank { it.attr("data-frame") }
+                val f = if (s.startsWith("//")) "https:$s" else s
+                if (f.startsWith("http") && !f.contains("google") && !f.contains("youtube.com/embed")) f else null
+            }.distinct().take(4)
+            val eps = direct.mapIndexed { i, u -> VodEpisode("d_$i", "Поток ${i + 1}", 1, i + 1, streamUrl = u) } + iframes.flatMap { extractIframeStreams(it, pUrl) }
+            if (eps.isNotEmpty()) return VodDetails(item, desc, listOf(VodTranslation(item.serviceId.uppercase(), eps)))
+        }
+        if (allowCross) {
+            for (srv in listOf(defaultServices[2], defaultServices[3], defaultServices[1], defaultServices[4])) {
+                if (srv.id == item.serviceId) continue
+                val hit = search(srv, item.title).firstOrNull() ?: continue
+                val d = if (srv.id == "anilibria") loadAnilibriaDetails(hit) else parseHtmlDetails(hit, allowCross = false)
+                if (d != null && d.translations.any { it.episodes.any { e -> e.streamUrl.isNotBlank() } }) return d.copy(item = item)
+            }
+        }
+        return VodDetails(item, "Источник заблокирован или недоступен. Попробуйте другой каталог.")
     }
+
+    private fun VodItem.baseUrlOrDef() = Regex("""^https?://[^/]+""").find(pageUrl)?.value ?: "https://hdrezka.ag"
 
     suspend fun loadCatalog(service: VodService, catId: String) = withContext(Dispatchers.IO) {
         when (service.id) {
             "anilibria" -> loadAnilibria(service.baseUrl, null)
             "kodik" -> loadShikimori(service.baseUrl, null)
+            "hdrezka" -> {
+                val path = categoryPath(service, catId)
+                fetchWithMirrors(path, rezkaMirrors(service.baseUrl))?.let { parseHtmlCatalog(service.copy(baseUrl = it.first), path) } ?: parseHtmlCatalog(service, path)
+            }
             else -> parseHtmlCatalog(service, categoryPath(service, catId))
         }
     }
@@ -212,8 +267,7 @@ object VodProviders {
     suspend fun loadDetails(item: VodItem): VodDetails = withContext(Dispatchers.IO) {
         if (item.serviceId == "anilibria") loadAnilibriaDetails(item) ?: VodDetails(item)
         else if (item.serviceId == "kodik") {
-            val found = loadAnilibria("https://api.anilibria.tv", item.title).firstOrNull()
-            found?.let { loadAnilibriaDetails(it) } ?: parseHtmlDetails(item)
+            loadAnilibria("https://api.anilibria.tv", item.title).firstOrNull()?.let { loadAnilibriaDetails(it) } ?: parseHtmlDetails(item)
         } else parseHtmlDetails(item)
     }
 }

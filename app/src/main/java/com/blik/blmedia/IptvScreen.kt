@@ -32,9 +32,11 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
     val channels by vm.channels.collectAsState()
     val gridMode by vm.iptvGridMode.collectAsState()
     val byCat by vm.iptvByCategory.collectAsState()
+    val tab by vm.iptvTab.collectAsState()
+    val savedCat by vm.iptvSelectedCat.collectAsState()
+    val lastChId by vm.lastChannelId.collectAsState()
     val checking by vm.checkingChannels.collectAsState()
     val srvUrl by vm.serverUrl.collectAsState()
-    var tab by remember { mutableIntStateOf(2) }
     var search by remember { mutableStateOf("") }
     var showSearch by remember { mutableStateOf(false) }
     var showPlMenu by remember { mutableStateOf(false) }
@@ -76,16 +78,23 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
         if (showSearch) OutlinedTextField(search, { search = it }, placeholder = { Text("Поиск канала...") },
             singleLine = true, modifier = Modifier.fillMaxWidth().padding(8.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White))
+        channels.firstOrNull { it.id == lastChId }?.let { lastCh ->
+            Row(Modifier.fillMaxWidth().background(Color(0xFF1A3A52)).clickable { vm.playChannel(lastCh, channels) }.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.PlayArrow, null, tint = Color(0xFF00E5FF), modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Последний канал: ${lastCh.name}", color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
         TabRow(selectedTabIndex = tab, containerColor = BlBlue, contentColor = Color.White) {
             listOf("ИЗБРАННОЕ", "ВСЕ КАНАЛЫ", "КАТЕГОРИИ").forEachIndexed { idx, t ->
-                Tab(selected = tab == idx, onClick = { tab = idx }, text = { Text(t, style = MaterialTheme.typography.labelMedium) })
+                Tab(selected = tab == idx, onClick = { vm.setIptvTab(idx) }, text = { Text(t, style = MaterialTheme.typography.labelMedium) })
             }
         }
         val filtered = remember(channels, search, tab) {
             channels.filter { (tab != 0 || it.isFavorite) && (search.isBlank() || it.name.contains(search, true)) }
         }
         val groups = remember(filtered) { filtered.groupBy { it.groupTitle } }
-        var selCat by remember(groups.keys.toList()) { mutableStateOf(groups.keys.firstOrNull().orEmpty()) }
+        val selCat = if (groups.containsKey(savedCat)) savedCat else groups.keys.firstOrNull().orEmpty()
         val shown = if (tab == 2 && byCat) groups[selCat].orEmpty() else filtered
         Row(Modifier.fillMaxSize()) {
             if (tab == 2 && byCat) LazyColumn(Modifier.width(136.dp).fillMaxHeight().background(Color(0xFF1B1D20)).padding(6.dp),
@@ -93,7 +102,7 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
                 items(groups.keys.toList()) { g ->
                     val cnt = groups[g]?.size ?: 0
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(if (g == selCat) TvCatSel else TvCard)
-                        .clickable { selCat = g }.padding(10.dp)) {
+                        .clickable { vm.setIptvSelectedCat(g) }.padding(10.dp)) {
                         Text(g, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                         Text("$cnt кан.", color = Color(0xFFD0D7DE), style = MaterialTheme.typography.labelSmall)
                     }

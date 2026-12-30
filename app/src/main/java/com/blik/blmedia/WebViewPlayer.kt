@@ -18,7 +18,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun WebViewEmbedPlayer(url: String, title: String, onToggleOrientation: () -> Unit, onClose: () -> Unit) {
+fun WebViewEmbedPlayer(url: String, title: String, onToggleOrientation: () -> Unit, onFoundStream: (String) -> Unit = {}, onClose: () -> Unit) {
+    var switched by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
             WebView(ctx).apply {
@@ -30,9 +31,15 @@ fun WebViewEmbedPlayer(url: String, title: String, onToggleOrientation: () -> Un
                 }
                 webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?): Boolean {
+                    override fun shouldInterceptRequest(v: WebView?, r: WebResourceRequest?): WebResourceResponse? {
                         val u = r?.url?.toString().orEmpty()
-                        return !(u.startsWith("http://") || u.startsWith("https://"))
+                        if (!switched && (u.contains(".m3u8", true) || u.contains(".mp4", true)) && !u.contains(".js", true)) {
+                            switched = true; v?.post { onFoundStream(u) }
+                        }
+                        return super.shouldInterceptRequest(v, r)
+                    }
+                    override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?): Boolean {
+                        val u = r?.url?.toString().orEmpty(); return !(u.startsWith("http://") || u.startsWith("https://"))
                     }
                 }
                 loadUrl(url)

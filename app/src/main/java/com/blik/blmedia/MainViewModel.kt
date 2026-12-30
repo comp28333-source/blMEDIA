@@ -21,6 +21,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val serverUrl = MutableStateFlow("")
     val iptvGridMode = MutableStateFlow(true)
     val iptvByCategory = MutableStateFlow(true)
+    val iptvTab = MutableStateFlow(2)
+    val iptvSelectedCat = MutableStateFlow("")
+    val lastChannelId = MutableStateFlow(0L)
     val activePlayer = MutableStateFlow<PlayerPlayRequest?>(null)
     val toastMsg = MutableStateFlow<String?>(null)
     val checkingChannels = MutableStateFlow(false)
@@ -42,6 +45,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             serverUrl.value = db.getSetting("server_url", "https://blik.lol/iptv.m3u")
             iptvGridMode.value = db.getSetting("iptv_grid", "1") == "1"
             iptvByCategory.value = db.getSetting("iptv_cat", "1") == "1"
+            iptvTab.value = db.getSetting("iptv_tab", "2").toIntOrNull() ?: 2
+            iptvSelectedCat.value = db.getSetting("iptv_sel_cat", "")
+            lastChannelId.value = db.getSetting("last_channel_id", "0").toLongOrNull() ?: 0L
             vodFavorites.value = db.getVodFavorites()
             history.value = db.getHistory()
             initPlaylists()
@@ -59,7 +65,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             syncBuiltIn(id)
         } else {
             playlists.value = pls
-            val first = pls.first().id
+            val savedPl = db.getSetting("last_playlist_id", "0").toLongOrNull() ?: 0L
+            val first = pls.firstOrNull { it.id == savedPl }?.id ?: pls.first().id
             selectedPlaylistId.value = first
             channels.value = db.getChannels(first)
             pls.firstOrNull { it.isBuiltIn && it.autoUpdate }?.let {
@@ -164,10 +171,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectPlaylist(id: Long) {
         selectedPlaylistId.value = id
-        viewModelScope.launch(Dispatchers.IO) { channels.value = db.getChannels(id) }
+        viewModelScope.launch(Dispatchers.IO) { db.setSetting("last_playlist_id", id.toString()); channels.value = db.getChannels(id) }
     }
 
     fun toggleIptvGrid() { iptvGridMode.value = !iptvGridMode.value; viewModelScope.launch(Dispatchers.IO) { db.setSetting("iptv_grid", if (iptvGridMode.value) "1" else "0") } }
+    fun setIptvTab(t: Int) { iptvTab.value = t; viewModelScope.launch(Dispatchers.IO) { db.setSetting("iptv_tab", t.toString()) } }
+    fun setIptvSelectedCat(c: String) { iptvSelectedCat.value = c; viewModelScope.launch(Dispatchers.IO) { db.setSetting("iptv_sel_cat", c) } }
     fun toggleIptvCat() { iptvByCategory.value = !iptvByCategory.value; viewModelScope.launch(Dispatchers.IO) { db.setSetting("iptv_cat", if (iptvByCategory.value) "1" else "0") } }
 
     fun importM3uText(name: String, text: String) {
@@ -232,6 +241,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun playChannel(ch: IptvChannel, list: List<IptvChannel>) {
+        lastChannelId.value = ch.id
+        viewModelScope.launch(Dispatchers.IO) { db.setSetting("last_channel_id", ch.id.toString()) }
         val q = list.map { PlayQueueItem("iptv:${it.streamUrl}", it.name, it.groupTitle, it.streamUrl) }
         val idx = list.indexOfFirst { it.id == ch.id }.coerceAtLeast(0)
         activePlayer.value = PlayerPlayRequest("iptv:${ch.streamUrl}", ch.name, ch.groupTitle, ch.streamUrl, "", ch.logoUrl, emptyMap(), q, idx)

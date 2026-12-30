@@ -71,7 +71,8 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
     var orient by remember { mutableStateOf(defOrient) }
     var curIdx by remember(req) { mutableIntStateOf(req.currentIndex) }
     val curItem = req.queue.getOrNull(curIdx)
-    val playUrl = curItem?.streamUrl?.ifBlank { null } ?: req.streamUrl
+    var webStream by remember(curKey) { mutableStateOf<String?>(null) }
+    val playUrl = webStream ?: curItem?.streamUrl?.ifBlank { null } ?: req.streamUrl
     val embedUrl = curItem?.embedUrl?.ifBlank { null } ?: req.embedUrl
     val curKey = curItem?.mediaKey ?: req.mediaKey
     val curTitle = curItem?.title ?: req.title
@@ -93,7 +94,7 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
         }
     }
     if (playUrl.isBlank() && embedUrl.isNotBlank()) {
-        WebViewEmbedPlayer(embedUrl, curTitle, { orient = OrientationMode.entries[(orient.ordinal + 1) % 3] }, onClose)
+        WebViewEmbedPlayer(embedUrl, curTitle, { orient = OrientationMode.entries[(orient.ordinal + 1) % 3] }, { webStream = it }, onClose)
         return
     }
     val cleanPair = remember(playUrl) {
@@ -150,7 +151,7 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
     var showTracks by remember { mutableStateOf(false) }
     val audioMgr = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     var forceWeb by remember { mutableStateOf(false) }
-    if (forceWeb && embedUrl.isNotBlank()) { WebViewEmbedPlayer(embedUrl, curTitle, { orient = OrientationMode.entries[(orient.ordinal + 1) % 3] }, onClose); return }
+    if (forceWeb && embedUrl.isNotBlank()) { WebViewEmbedPlayer(embedUrl, curTitle, { orient = OrientationMode.entries[(orient.ordinal + 1) % 3] }, { webStream = it }, onClose); return }
 
     Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(locked) {
         detectTapGestures(onTap = { showHud = !showHud }, onDoubleTap = { off ->
