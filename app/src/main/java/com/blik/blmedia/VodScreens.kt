@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -19,13 +20,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import coil.compose.AsyncImage
 
-val BlBlue = Color(0xFF0B4F8C)
-val BlTile = Color(0xFF3E7B98)
-val BlCardBlue = Color(0xFF1565A8)
+val BlBlue = Color(0xFF0E2A47)
+val BlTile = Color(0xFF1A2639)
+val BlCardBlue = Color(0xFF172133)
 
 @Composable
 fun VodPosterCard(item: VodItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Card(modifier = modifier.width(136.dp).clickable(onClick = onClick), shape = RoundedCornerShape(4.dp),
+    Card(modifier = modifier.width(136.dp).clickable(onClick = onClick), shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = BlCardBlue)) {
         Box(Modifier.fillMaxWidth().height(185.dp).background(Color(0xFF263238))) {
             AsyncImage(model = item.posterUrl, contentDescription = item.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -42,7 +43,7 @@ fun VodPosterCard(item: VodItem, modifier: Modifier = Modifier, onClick: () -> U
 
 @Composable
 fun HomeTile(icon: ImageVector, title: String, subtitle: String = "", bg: Color = BlTile, onClick: () -> Unit) {
-    Box(Modifier.aspectRatio(1.05f).clip(RoundedCornerShape(4.dp)).background(bg).clickable(onClick = onClick).padding(12.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.aspectRatio(1.08f).clip(RoundedCornerShape(16.dp)).background(Brush.linearGradient(listOf(bg, Color(0xFF0F3B5F)))).border(1.dp, Color(0x3300E5FF), RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(12.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, null, tint = Color(0xFFE1F5FE), modifier = Modifier.size(44.dp))
             Spacer(Modifier.height(8.dp))
@@ -57,7 +58,7 @@ fun HomeGridScreen(services: List<VodService>, onOpenService: (VodService) -> Un
                    onOpenFav: () -> Unit, onOpenHist: () -> Unit, onOpenSettings: () -> Unit) {
     val pinned = services.filter { it.enabled && it.pinnedOnHome }
     LazyVerticalGrid(columns = GridCells.Adaptive(150.dp), contentPadding = PaddingValues(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize().background(Color(0xFFF2F4F7))) {
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize().background(Color(0xFF0D1118))) {
         item { HomeTile(Icons.Default.LiveTv, "IPTV ТВ", "Каналы и M3U", Color(0xFF1565C0), onOpenIptv) }
         item { HomeTile(Icons.Default.Settings, "НАСТРОЙКИ", "", BlTile, onOpenSettings) }
         item { HomeTile(Icons.Default.History, "ИСТОРИЯ", "", BlTile, onOpenHist) }
@@ -78,8 +79,8 @@ fun CatalogServiceScreen(service: VodService, vm: MainViewModel, onOpenItem: (Vo
 
     LaunchedEffect(service.id) { selectedCat = null; vm.openServiceHome(service) }
 
-    Column(Modifier.fillMaxSize().background(Color.White)) {
-        Text("Категории • ${service.name}", style = MaterialTheme.typography.labelLarge, color = Color(0xFF455A64), modifier = Modifier.padding(10.dp))
+    Column(Modifier.fillMaxSize().background(Color(0xFF0D1118))) {
+        Text("Категории • ${service.name}", style = MaterialTheme.typography.labelLarge, color = Color(0xFF7FD8FF), modifier = Modifier.padding(10.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(cats, key = { it.id }) { c ->
                 Box(Modifier.size(104.dp, 92.dp).clip(RoundedCornerShape(4.dp)).background(Color(c.colorHex))
@@ -132,7 +133,7 @@ fun DetailsScreen(vm: MainViewModel, onBack: () -> Unit) {
     var tab by remember { mutableIntStateOf(1) }
     var selectedTrans by remember(d.item.id) { mutableStateOf<VodTranslation?>(null) }
 
-    Column(Modifier.fillMaxSize().background(Color.White)) {
+    Column(Modifier.fillMaxSize().background(Color(0xFF0D1118))) {
         Row(Modifier.fillMaxWidth().background(BlBlue).padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null, tint = Color.White) }
             Column(Modifier.weight(1f)) {
@@ -155,9 +156,9 @@ fun DetailsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(d.item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    if (d.item.year.isNotBlank()) Text("Год: ${d.item.year}", color = Color.DarkGray)
-                    if (d.item.country.isNotBlank()) Text("Страна: ${d.item.country}", color = Color.DarkGray)
-                    if (d.item.genre.isNotBlank()) Text("Жанр: ${d.item.genre}", color = Color.DarkGray)
+                    if (d.item.year.isNotBlank()) Text("Год: ${d.item.year}", color = Color(0xFFA8B8CE))
+                    if (d.item.country.isNotBlank()) Text("Страна: ${d.item.country}", color = Color(0xFFA8B8CE))
+                    if (d.item.genre.isNotBlank()) Text("Жанр: ${d.item.genre}", color = Color(0xFFA8B8CE))
                 }
             }
             Spacer(Modifier.height(12.dp)); Text(d.description.ifBlank { "Описание отсутствует." })
@@ -190,7 +191,7 @@ fun SettingsScreen(vm: MainViewModel) {
     var editService by remember { mutableStateOf<VodService?>(null) }
     var serverText by remember(srvUrl) { mutableStateOf(srvUrl.ifBlank { "https://blik.lol/iptv.m3u" }) }
 
-    LazyColumn(Modifier.fillMaxSize().background(Color.White)) {
+    LazyColumn(Modifier.fillMaxSize().background(Color(0xFF0D1118))) {
         item { Text("ОРИЕНТАЦИЯ ПЛЕЕРА ПО УМОЛЧАНИЮ", color = BlBlue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(14.dp)) }
         item {
             Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

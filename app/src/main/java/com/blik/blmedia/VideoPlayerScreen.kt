@@ -71,10 +71,10 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
     var orient by remember { mutableStateOf(defOrient) }
     var curIdx by remember(req) { mutableIntStateOf(req.currentIndex) }
     val curItem = req.queue.getOrNull(curIdx)
+    val curKey = curItem?.mediaKey ?: req.mediaKey
     var webStream by remember(curKey) { mutableStateOf<String?>(null) }
     val playUrl = webStream ?: curItem?.streamUrl?.ifBlank { null } ?: req.streamUrl
     val embedUrl = curItem?.embedUrl?.ifBlank { null } ?: req.embedUrl
-    val curKey = curItem?.mediaKey ?: req.mediaKey
     val curTitle = curItem?.title ?: req.title
 
     DisposableEffect(orient) {

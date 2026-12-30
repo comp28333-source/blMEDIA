@@ -31,7 +31,11 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Looper.myQueue().addIdleHandler { runCatching { WebView(applicationContext).destroy() }; false }
         handleIntent(intent)
-        setContent { MaterialTheme { BlMediaAppRoot(vm) } }
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF00B8FF), secondary = Color(0xFF1E88E5), background = Color(0xFF0D1118), surface = Color(0xFF151C28), onBackground = Color.White, onSurface = Color.White)) {
+                BlMediaAppRoot(vm)
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
