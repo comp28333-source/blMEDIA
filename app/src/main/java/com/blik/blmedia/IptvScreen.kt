@@ -36,6 +36,7 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
     val channels by vm.channels.collectAsState()
     val gridMode by vm.iptvGridMode.collectAsState()
     val cardSize by vm.iptvCardSize.collectAsState()
+    val myUrls by vm.myPlaylistUrls.collectAsState()
     val byCat by vm.iptvByCategory.collectAsState()
     val tab by vm.iptvTab.collectAsState()
     val savedCat by vm.iptvSelectedCat.collectAsState()
@@ -50,6 +51,12 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
     var showExport by remember { mutableStateOf(false) }
     var showManagePls by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
+        val saveM3u = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri: Uri? ->
+        uri?.let {
+            runCatching { ctx.contentResolver.openOutputStream(it)?.bufferedWriter()?.use { w -> w.write(IptvManager.exportM3u(channels)) } }
+            vm.toastMsg.value = "Плейлист сохранён на устройство"
+        }
+    }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         uris.forEach { uri ->
             val body = runCatching { ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.readText() }.getOrNull()
@@ -67,9 +74,11 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
                 DropdownMenu(expanded = showPlMenu, onDismissRequest = { showPlMenu = false }) {
                     playlists.forEach { p ->
                         DropdownMenuItem(text = { Text(p.name) }, onClick = { vm.selectPlaylist(p.id); showPlMenu = false },
-                            trailingIcon = { if (!p.isBuiltIn) IconButton(onClick = { vm.deletePlaylist(p.id) }) { Icon(Icons.Default.Delete, null) } })
+                            trailingIcon = { if (!p.isBuiltIn && p.url != "my_playlist") IconButton(onClick = { vm.deletePlaylist(p.id) }) { Icon(Icons.Default.Delete, null) } })
                     }
                     HorizontalDivider()
+                    DropdownMenuItem(text = { Text("★ МОЙ ПЛЕЙЛИСТ") }, onClick = { vm.openMyPlaylist(); showPlMenu = false })
+                    DropdownMenuItem(text = { Text("💾 Сохранить M3U в файл...") }, onClick = { showPlMenu = false; saveM3u.launch("${curPl?.name ?: "playlist"}.m3u") })
                     DropdownMenuItem(text = { Text("★ Включить встроенный blMEDIA ТВ") }, onClick = { vm.enableBuiltInPlaylist(); showPlMenu = false })
                     DropdownMenuItem(text = { Text("📂 Загрузить M3U с устройства") }, onClick = { showPlMenu = false; filePicker.launch(arrayOf("*/*")) })
                     DropdownMenuItem(text = { Text("⚙ Управление плейлистами") }, onClick = { showPlMenu = false; showManagePls = true })
@@ -129,11 +138,11 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
             if (gridMode) LazyVerticalGrid(columns = GridCells.Adaptive(when (cardSize) { 1 -> 165.dp; 2 -> 215.dp; else -> 130.dp }), contentPadding = PaddingValues(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                 items(shown, key = { it.id }) { ch ->
-                    ChannelTile(ch, cardSize, { vm.playChannel(ch, shown) }, { vm.toggleChannelFav(ch) }, { editCh = ch })
+                    ChannelTile(ch, cardSize, myUrls.contains(ch.streamUrl), { vm.playChannel(ch, shown) }, { vm.toggleChannelFav(ch) }, { vm.toggleInMyPlaylist(ch) }, { editCh = ch })
                 }
             } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(shown, key = { it.id }) { ch ->
-                    ChannelRow(ch, cardSize, { vm.playChannel(ch, shown) }, { vm.toggleChannelFav(ch) }, { editCh = ch })
+                    ChannelRow(ch, cardSize, myUrls.contains(ch.streamUrl), { vm.playChannel(ch, shown) }, { vm.toggleChannelFav(ch) }, { vm.toggleInMyPlaylist(ch) }, { editCh = ch })
                 }
             }
         }
@@ -141,12 +150,12 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
     if (showImport) ImportM3uDialog(srvUrl, { showImport = false }, { n, t -> vm.importM3uText(n, t); showImport = false },
         { n, u, srv -> vm.importM3uUrl(n, u, srv); showImport = false })
     editCh?.let { ch -> EditChannelDialog(ch, { editCh = null }, { vm.saveChannel(it); editCh = null }, { vm.deleteChannel(ch.id); editCh = null }) }
-    if (showExport) ExportM3uDialog(channels) { showExport = false }
+    if (showExport) ExportM3uDialog(channels, { showExport = false; saveM3u.launch("${curPl?.name ?: "playlist"}.m3u") }) { showExport = false }
     if (showManagePls) ManagePlaylistsDialog(playlists, selPlId, vm, { filePicker.launch(arrayOf("*/*")) }, { showImport = true }, { showManagePls = false })
 }
 
 @Composable
-fun ChannelTile(ch: IptvChannel, sz: Int, onPlay: () -> Unit, onFav: () -> Unit, onEdit: () -> Unit) {
+fun ChannelTile(ch: IptvChannel, sz: Int, inMy: Boolean, onPlay: () -> Unit, onFav: () -> Unit, onMy: () -> Unit, onEdit: () -> Unit) {
     val ico = when (sz) { 1 -> 54.dp; 2 -> 72.dp; else -> 40.dp }; val fnt = when (sz) { 1 -> 14.sp; 2 -> 16.sp; else -> 12.sp }
     val dot = when (ch.status) { ChannelStatus.ONLINE -> Color(0xFF00E676); ChannelStatus.OFFLINE -> Color(0xFFFF5252); else -> Color.Gray }
     Column(Modifier.clip(RoundedCornerShape(4.dp)).background(TvCard).clickable(onClick = onPlay).padding(8.dp)) {
@@ -156,6 +165,7 @@ fun ChannelTile(ch: IptvChannel, sz: Int, onPlay: () -> Unit, onFav: () -> Unit,
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(8.dp).background(dot, CircleShape))
             IconButton(onClick = onFav, modifier = Modifier.size(26.dp)) { Icon(if (ch.isFavorite) Icons.Default.Star else Icons.Default.StarBorder, null, tint = Color(0xFFFFD54F), modifier = Modifier.size(18.dp)) }
+            IconButton(onClick = onMy, modifier = Modifier.size(26.dp)) { Icon(if (inMy) Icons.Default.PlaylistAddCheck else Icons.Default.PlaylistAdd, null, tint = if (inMy) Color(0xFF00E5FF) else Color.LightGray, modifier = Modifier.size(18.dp)) }
             IconButton(onClick = onEdit, modifier = Modifier.size(26.dp)) { Icon(Icons.Default.Edit, null, tint = Color.LightGray, modifier = Modifier.size(16.dp)) }
         }
         Spacer(Modifier.height(6.dp))
@@ -164,7 +174,7 @@ fun ChannelTile(ch: IptvChannel, sz: Int, onPlay: () -> Unit, onFav: () -> Unit,
 }
 
 @Composable
-fun ChannelRow(ch: IptvChannel, sz: Int, onPlay: () -> Unit, onFav: () -> Unit, onEdit: () -> Unit) {
+fun ChannelRow(ch: IptvChannel, sz: Int, inMy: Boolean, onPlay: () -> Unit, onFav: () -> Unit, onMy: () -> Unit, onEdit: () -> Unit) {
     val pad = when (sz) { 1 -> 14.dp; 2 -> 18.dp; else -> 10.dp }; val ico = when (sz) { 1 -> 40.dp; 2 -> 56.dp; else -> 28.dp }; val fnt = when (sz) { 1 -> 16.sp; 2 -> 18.sp; else -> 14.sp }
     val dot = when (ch.status) { ChannelStatus.ONLINE -> Color(0xFF00E676); ChannelStatus.OFFLINE -> Color(0xFFFF5252); else -> Color.Gray }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(TvCard).clickable(onClick = onPlay).padding(pad), verticalAlignment = Alignment.CenterVertically) {
@@ -173,6 +183,7 @@ fun ChannelRow(ch: IptvChannel, sz: Int, onPlay: () -> Unit, onFav: () -> Unit, 
         Text(ch.name, color = Color.White, fontSize = fnt, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(ch.groupTitle, color = Color.Gray, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(end = 8.dp))
         IconButton(onClick = onFav, modifier = Modifier.size(28.dp)) { Icon(if (ch.isFavorite) Icons.Default.Star else Icons.Default.StarBorder, null, tint = Color(0xFFFFD54F)) }
+        IconButton(onClick = onMy, modifier = Modifier.size(28.dp)) { Icon(if (inMy) Icons.Default.PlaylistAddCheck else Icons.Default.PlaylistAdd, null, tint = if (inMy) Color(0xFF00E5FF) else Color.LightGray) }
         IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.Edit, null, tint = Color.LightGray) }
     }
 }
@@ -214,13 +225,17 @@ fun EditChannelDialog(ch: IptvChannel, onDismiss: () -> Unit, onSave: (IptvChann
 }
 
 @Composable
-fun ExportM3uDialog(channels: List<IptvChannel>, onDismiss: () -> Unit) {
+fun ExportM3uDialog(channels: List<IptvChannel>, onSaveFile: () -> Unit, onDismiss: () -> Unit) {
     val clip = LocalClipboardManager.current
     val txt = remember(channels) { IptvManager.exportM3u(channels) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Экспорт M3U") }, text = {
         OutlinedTextField(txt, {}, readOnly = true, maxLines = 8)
-    }, confirmButton = { Button(onClick = { clip.setText(AnnotatedString(txt)); onDismiss() }) { Text("Копировать") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } })
+    }, confirmButton = {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(onClick = onSaveFile) { Text("💾 В файл") }
+            Button(onClick = { clip.setText(AnnotatedString(txt)); onDismiss() }) { Text("Копировать") }
+        }
+    }, dismissButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } })
 }
 
 @Composable
@@ -244,7 +259,7 @@ fun ManagePlaylistsDialog(pls: List<IptvPlaylist>, selId: Long, vm: MainViewMode
                     }
                     if (p.isBuiltIn || p.url.startsWith("http", true)) IconButton(onClick = { vm.syncPlaylist(p) }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.Refresh, null, tint = Color(0xFF00E5FF)) }
                     IconButton(onClick = { editPl = p }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.Edit, null, tint = Color.LightGray) }
-                    if (!p.isBuiltIn) IconButton(onClick = { vm.deletePlaylist(p.id) }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.Delete, null, tint = Color(0xFFFF5252)) }
+                    if (!p.isBuiltIn && p.url != "my_playlist") IconButton(onClick = { vm.deletePlaylist(p.id) }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.Delete, null, tint = Color(0xFFFF5252)) }
                 }
             }
         }

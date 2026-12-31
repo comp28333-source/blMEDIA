@@ -30,7 +30,9 @@ import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -112,7 +114,9 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
     val cleanUrl = cleanPair.first
     val okFactory = remember { OkHttpDataSource.Factory(NetClient.mediaHttp).setUserAgent(NetClient.UA) }
     val player = remember {
-        ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, okFactory))).build().apply { playWhenReady = true }
+        val rf = DefaultRenderersFactory(ctx).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER).setEnableDecoderFallback(true)
+        val ts = DefaultTrackSelector(ctx).apply { parameters = buildUponParameters().setAllowAudioMixedMimeTypeAdaptiveness(true).setAllowAudioMixedSampleRateAdaptiveness(true).setExceedAudioConstraintsIfNecessary(true).build() }
+        ExoPlayer.Builder(ctx, rf).setTrackSelector(ts).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, okFactory))).build().apply { playWhenReady = true }
     }
     var isBuffering by remember { mutableStateOf(true) }
     var bufPct by remember { mutableIntStateOf(0) }

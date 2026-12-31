@@ -62,6 +62,7 @@ class MainActivity : AppCompatActivity() {
 fun BlMediaAppRoot(vm: MainViewModel) {
     val services by vm.services.collectAsState()
     val playerReq by vm.activePlayer.collectAsState()
+    val appOrient by vm.appOrientation.collectAsState()
     val toastMsg by vm.toastMsg.collectAsState()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -72,6 +73,13 @@ fun BlMediaAppRoot(vm: MainViewModel) {
     var showAddDlg by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
 
+    LaunchedEffect(appOrient, playerReq) {
+        if (playerReq == null) (ctx as? android.app.Activity)?.requestedOrientation = when (appOrient) {
+            OrientationMode.LANDSCAPE -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            OrientationMode.PORTRAIT -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            OrientationMode.AUTO -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        }
+    }
     LaunchedEffect(toastMsg) {
         toastMsg?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show(); vm.toastMsg.value = null }
     }

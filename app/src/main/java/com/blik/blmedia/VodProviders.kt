@@ -324,23 +324,27 @@ object VodProviders {
     }
 
     suspend fun loadDetails(item: VodItem): VodDetails = withContext(Dispatchers.IO) {
-        if (item.pageUrl.startsWith("alloha:")) {
-            val ps = item.pageUrl.split(":")
-            VodDetails(item, "", Balancers.allohaPlayers(ps.getOrNull(1).orEmpty(), ps.getOrNull(2).orEmpty(), item.title))
-        } else if (item.pageUrl.startsWith("filmix_api:")) {
-            val d = Balancers.filmixDetails(item)
-            val cross = parseHtmlDetails(item, allowCross = true)
-            val merged = (d?.translations.orEmpty() + cross.translations).distinctBy { it.name }
-            if (merged.isNotEmpty()) VodDetails(item, d?.description.orEmpty().ifBlank { cross.description }, merged)
-            else { val alt = item.pageUrl.split(":").getOrNull(3).orEmpty(); val u = "https://filmix.my/films/${item.id}-$alt.html"; val sn = if (alt.isNotBlank()) appCtx?.let { WebExtractor.sniffStream(it, u) } else null; if (!sn.isNullOrBlank()) VodDetails(item, d?.description.orEmpty(), listOf(VodTranslation("Filmix", listOf(VodEpisode("fxw", "Смотреть", 1, 1, streamUrl = sn))))) else VodDetails(item, d?.description.orEmpty(), Balancers.allohaPlayers("", Balancers.findImdbId(item.origTitle.ifBlank { item.title }), item.title)) }
-            else {
-                val cross = parseHtmlDetails(item, allowCross = true)
-                if (cross.translations.isNotEmpty()) cross
-                else VodDetails(item, d?.description.orEmpty(), Balancers.allohaPlayers("", Balancers.findImdbId(item.origTitle.ifBlank { item.title }), item.title))
+        when {
+            item.pageUrl.startsWith("alloha:") -> {
+                val ps = item.pageUrl.split(":")
+                VodDetails(item, "", Balancers.allohaPlayers(ps.getOrNull(1).orEmpty(), ps.getOrNull(2).orEmpty(), item.title))
             }
-        } else if (item.serviceId == "anilibria") loadAnilibriaDetails(item) ?: VodDetails(item)
-        else if (item.serviceId == "kodik") {
-            loadAnilibria("https://aniliberty.top", item.title).firstOrNull()?.let { loadAnilibriaDetails(it) } ?: parseHtmlDetails(item)
-        } else parseHtmlDetails(item)
+            item.pageUrl.startsWith("filmix_api:") -> {
+                val d = Balancers.filmixDetails(item)
+                val cross = parseHtmlDetails(item, allowCross = true)
+                val merged = (d?.translations.orEmpty() + cross.translations).distinctBy { it.name }
+                if (merged.isNotEmpty()) VodDetails(item, d?.description.orEmpty().ifBlank { cross.description }, merged)
+                else {
+                    val alt = item.pageUrl.split(":").getOrNull(3).orEmpty()
+                    val u = "https://filmix.my/films/${item.id}-$alt.html"
+                    val sn = if (alt.isNotBlank()) appCtx?.let { WebExtractor.sniffStream(it, u) } else null
+                    if (!sn.isNullOrBlank()) VodDetails(item, d?.description.orEmpty(), listOf(VodTranslation("Filmix", listOf(VodEpisode("fxw", "Смотреть", 1, 1, streamUrl = sn)))))
+                    else VodDetails(item, d?.description.orEmpty(), Balancers.allohaPlayers("", Balancers.findImdbId(item.origTitle.ifBlank { item.title }), item.title))
+                }
+            }
+            item.serviceId == "anilibria" -> loadAnilibriaDetails(item) ?: VodDetails(item)
+            item.serviceId == "kodik" -> loadAnilibria("https://aniliberty.top", item.title).firstOrNull()?.let { loadAnilibriaDetails(it) } ?: parseHtmlDetails(item)
+            else -> parseHtmlDetails(item)
+        }
     }
 }

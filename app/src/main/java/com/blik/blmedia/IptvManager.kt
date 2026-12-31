@@ -53,10 +53,13 @@ object IptvManager {
         if (baseCat.contains("Музыка")) return baseCat
         val n = name.lowercase()
         return when {
-            Regex("мульт|дет|kids|піксель|нікелодеон|карусель|плюсплюс|малятко|disney").containsMatchIn(n) -> "Мультфильмы 🧸"
+            Regex("мульт|дет|kids|піксель|нікелодеон|карусель|плюсплюс|малятко|disney|nick").containsMatchIn(n) -> "Мультфильмы 🧸"
             Regex("кино|фильм|фільм|cinema|tv1000|vip|комед|боевик|сериал|movie|иллюз|дом кино").containsMatchIn(n) -> "Фильмовые 🎬"
+            Regex("спорт|футбол|матч|euro|бокс|хоккей|sport|setanta").containsMatchIn(n) -> "Спорт ⚽"
+            Regex("наук|истор|природ|discovery|geo|планет|мега|путешест|охота|рыбал").containsMatchIn(n) -> "Познавательные 🌍"
+            Regex("новост|новин|news|24|прямий|еспресо|рада|ictv|1\+1|интер|стб|новий").containsMatchIn(n) -> baseCat
             Regex("развлек|юмор|тнт|стс|новый|тет|к1|к2|квартал|шоу|comedy|перец|пятниц").containsMatchIn(n) -> "Развлекательные ⭐"
-            Regex("муз|music|mtv|ru[.]tv|муз-тв|bridge|релакс|relax|chill|природ").containsMatchIn(n) -> "Музыка и Релакс 🎵"
+            Regex("муз|music|mtv|ru[.]tv|муз-тв|bridge|релакс|relax|chill").containsMatchIn(n) -> "Музыка и Релакс 🎵"
             else -> baseCat
         }
     }

@@ -18,6 +18,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val vodFavorites = MutableStateFlow<List<VodItem>>(emptyList())
     val history = MutableStateFlow<List<WatchHistoryItem>>(emptyList())
     val defaultOrientation = MutableStateFlow(OrientationMode.LANDSCAPE)
+    val appOrientation = MutableStateFlow(OrientationMode.AUTO)
     val defaultQuality = MutableStateFlow("480p")
     val serverUrl = MutableStateFlow("")
     val iptvGridMode = MutableStateFlow(true)
@@ -29,6 +30,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val activePlayer = MutableStateFlow<PlayerPlayRequest?>(null)
     val toastMsg = MutableStateFlow<String?>(null)
     val checkingChannels = MutableStateFlow(false)
+    val myPlaylistUrls = MutableStateFlow<Set<String>>(emptySet())
     val catalogRows = MutableStateFlow<Map<String, List<VodItem>>>(emptyMap())
     val catalogList = MutableStateFlow<List<VodItem>>(emptyList())
     val catalogLoading = MutableStateFlow(false)
@@ -53,6 +55,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             val orient = db.getSetting("orientation", "LANDSCAPE")
             defaultQuality.value = db.getSetting("default_quality", "480p")
+            appOrientation.value = runCatching { OrientationMode.valueOf(db.getSetting("app_orientation", "AUTO")) }.getOrDefault(OrientationMode.AUTO)
             defaultOrientation.value = runCatching { OrientationMode.valueOf(orient) }.getOrDefault(OrientationMode.LANDSCAPE)
             serverUrl.value = db.getSetting("server_url", "https://blik.lol/iptv.m3u")
             iptvGridMode.value = db.getSetting("iptv_grid", "1") == "1"
@@ -81,10 +84,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val savedPl = db.getSetting("last_playlist_id", "0").toLongOrNull() ?: 0L
             val first = pls.firstOrNull { it.id == savedPl }?.id ?: pls.first().id
             selectedPlaylistId.value = first
-            channels.value = db.getChannels(first)
+            channels.value = db.getChannels(first); refreshMyUrls()
             pls.firstOrNull { it.isBuiltIn && it.autoUpdate }?.let {
-                if (db.getSetting("builtin_ver") != "2" || System.currentTimeMillis() - it.lastUpdated > 6 * 3600_000L) {
-                    db.setSetting("builtin_ver", "2"); syncBuiltIn(it.id)
+                if (db.getSetting("builtin_ver") != "3" || System.currentTimeMillis() - it.lastUpdated > 6 * 3600_000L) {
+                    db.setSetting("builtin_ver", "3"); syncBuiltIn(it.id)
                 }
             }
         }
@@ -176,6 +179,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun updateServiceUrl(id: String, url: String) = saveServices(services.value.map { if (it.id == id) it.copy(baseUrl = url.trim()) else it })
     fun resetServices() = saveServices(VodProviders.defaultServices)
     fun setDefaultQuality(q: String) { defaultQuality.value = q; viewModelScope.launch(Dispatchers.IO) { db.setSetting("default_quality", q) } }
+    fun setAppOrientation(m: OrientationMode) { appOrientation.value = m; viewModelScope.launch(Dispatchers.IO) { db.setSetting("app_orientation", m.name) } }
     fun setOrientation(mode: OrientationMode) {
         defaultOrientation.value = mode
         viewModelScope.launch(Dispatchers.IO) { db.setSetting("orientation", mode.name) }
@@ -194,6 +198,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             selectedPlaylistId.value = b.id
             channels.value = db.getChannels(b.id)
         }
+    }
+
+    
+    private fun getOrCreateMyPl(): Long {
+        db.getPlaylists().firstOrNull { it.url == "my_playlist" }?.let { return it.id }
+        val id = db.upsertPlaylist(IptvPlaylist(0, "★ МОЙ ПЛЕЙЛИСТ", "my_playlist", false, false, 0L, false))
+        playlists.value = db.getPlaylists(); return id
+    }
+    fun refreshMyUrls() { myPlaylistUrls.value = db.getChannels(getOrCreateMyPl()).map { it.streamUrl }.toSet() }
+    fun openMyPlaylist() = viewModelScope.launch(Dispatchers.IO) { selectPlaylist(getOrCreateMyPl()) }
+    fun toggleInMyPlaylist(ch: IptvChannel) = viewModelScope.launch(Dispatchers.IO) {
+        val id = getOrCreateMyPl(); val cur = db.getChannels(id)
+        val ex = cur.firstOrNull { it.streamUrl == ch.streamUrl }
+        if (ex != null) { db.deleteChannel(ex.id); toastMsg.value = "Удалено из Моего плейлиста" }
+        else { db.upsertChannel(ch.copy(id = 0L, playlistId = id, isFavorite = false)); toastMsg.value = "Добавлено в ★ МОЙ ПЛЕЙЛИСТ" }
+        refreshMyUrls(); if (selectedPlaylistId.value == id) channels.value = db.getChannels(id)
     }
 
     fun selectPlaylist(id: Long) {
@@ -268,14 +288,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         sem.acquire()
                         try {
                             val st = IptvManager.checkStreamAlive(ch.streamUrl)
-                            db.updateChannelStatus(ch.id, st)
+                            if (st == ChannelStatus.OFFLINE) db.deleteChannel(ch.id) else db.updateChannelStatus(ch.id, st)
                         } finally { sem.release() }
                     }
                 }.awaitAll()
             }
             channels.value = db.getChannels(selectedPlaylistId.value)
             checkingChannels.value = false
-            toastMsg.value = "Проверка каналов завершена"
+            val left = db.getChannels(selectedPlaylistId.value); val del = list.size - left.size.coerceAtMost(list.size); channels.value = left; toastMsg.value = "Проверка: удалено нерабочих: $del"
         }
     }
     fun playVod(item: VodItem, trans: VodTranslation, epIdx: Int) {

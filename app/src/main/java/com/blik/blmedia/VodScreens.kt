@@ -231,6 +231,7 @@ fun DetailsScreen(vm: MainViewModel, onBack: () -> Unit) {
 fun SettingsScreen(vm: MainViewModel) {
     val services by vm.services.collectAsState()
     val orient by vm.defaultOrientation.collectAsState()
+    val appOrient by vm.appOrientation.collectAsState()
     val defQual by vm.defaultQuality.collectAsState()
     val srvUrl by vm.serverUrl.collectAsState()
     var editService by remember { mutableStateOf<VodService?>(null) }
@@ -239,6 +240,8 @@ fun SettingsScreen(vm: MainViewModel) {
     LazyColumn(Modifier.fillMaxSize().background(Color(0xFF0D1118))) {
         item { Text("КАЧЕСТВО ПО УМОЛЧАНИЮ", color = BlBlue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(14.dp)) }
         item { Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("360p", "480p", "720p", "1080p").forEach { q -> FilterChip(selected = defQual == q, onClick = { vm.setDefaultQuality(q) }, label = { Text(q) }) } } }
+        item { Text("ОРИЕНТАЦИЯ ПРИЛОЖЕНИЯ ПО УМОЛЧАНИЮ", color = BlBlue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(14.dp)) }
+        item { Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { OrientationMode.entries.forEach { m -> FilterChip(selected = appOrient == m, onClick = { vm.setAppOrientation(m) }, label = { Text(m.label) }) } } }
         item { Text("ОРИЕНТАЦИЯ ПЛЕЕРА ПО УМОЛЧАНИЮ", color = BlBlue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(14.dp)) }
         item {
             Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
