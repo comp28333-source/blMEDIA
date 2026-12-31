@@ -18,6 +18,7 @@ object VodProviders {
     private val yearRe = Regex("""\b(19\d{2}|20[0-3]\d)\b""")
 
     val defaultServices = listOf(
+        VodService("alloha", "ALLOHA", "https://api.alloha.tv", "RU/UA", true, true, 0, "Быстрый каталог фильмов, сериалов и аниме"),
         VodService("filmix", "FILMIX", "https://filmix.my", "RU", true, true, 1, "Фильмы, сериалы, 4K"),
         VodService("hdrezka", "HDREZKA", "https://hdrezka.ag", "RU/UA", true, true, 2, "Фильмы, сериалы, аниме, дорамы"),
         VodService("eneyida", "ENEYIDA(UA)", "https://eneyida.tv", "UA", true, true, 3, "Український каталог фільмів та аніме"),
@@ -239,9 +240,9 @@ object VodProviders {
             if (eps.isNotEmpty()) return VodDetails(item, desc, listOf(VodTranslation(item.serviceId.uppercase(), eps)))
         }
         if (allowCross) {
-            for (srv in listOf(defaultServices[2], defaultServices[3], defaultServices[1], defaultServices[4])) {
-                if (srv.id == item.serviceId) continue
-                val hit = search(srv, item.title).firstOrNull() ?: continue
+            for (srv in defaultServices.filter { it.id in listOf("eneyida", "uakino", "kinodb") && it.id != item.serviceId }) {
+                val nrm = item.title.lowercase().trim()
+                val hit = search(srv, item.title).firstOrNull { it.title.lowercase().contains(nrm) || nrm.contains(it.title.lowercase()) } ?: continue
                 val d = if (srv.id == "anilibria") loadAnilibriaDetails(hit) else parseHtmlDetails(hit, allowCross = false)
                 if (d != null && d.translations.any { it.episodes.any { e -> e.streamUrl.isNotBlank() } }) return d.copy(item = item)
             }
@@ -254,6 +255,7 @@ object VodProviders {
 
     suspend fun loadCatalog(service: VodService, catId: String) = withContext(Dispatchers.IO) {
         when (service.id) {
+            "alloha" -> Balancers.allohaCatalog(catId)
             "filmix" -> Balancers.filmixCatalog(catId).ifEmpty { parseHtmlCatalog(service, categoryPath(service, catId)) }
             "anilibria" -> loadAnilibria(service.baseUrl, null)
             "kodik" -> loadShikimori(service.baseUrl, null)
@@ -268,6 +270,7 @@ object VodProviders {
     suspend fun search(service: VodService, query: String) = withContext(Dispatchers.IO) {
         val q = URLEncoder.encode(query, "UTF-8")
         when (service.id) {
+            "alloha" -> Balancers.allohaCatalog("all", query)
             "filmix" -> Balancers.filmixCatalog("all", query).ifEmpty { parseHtmlCatalog(service, "${service.baseUrl.trimEnd('/')}/search/$q") }
             "anilibria" -> loadAnilibria(service.baseUrl, query)
             "kodik" -> loadShikimori(service.baseUrl, query)
@@ -278,7 +281,10 @@ object VodProviders {
     }
 
     suspend fun loadDetails(item: VodItem): VodDetails = withContext(Dispatchers.IO) {
-        if (item.pageUrl.startsWith("filmix_api:")) {
+        if (item.pageUrl.startsWith("alloha:")) {
+            val ps = item.pageUrl.split(":")
+            VodDetails(item, "", Balancers.allohaPlayers(ps.getOrNull(1).orEmpty(), ps.getOrNull(2).orEmpty(), item.title))
+        } else if (item.pageUrl.startsWith("filmix_api:")) {
             val d = Balancers.filmixDetails(item)
             if (d != null && d.translations.isNotEmpty()) d
             else {

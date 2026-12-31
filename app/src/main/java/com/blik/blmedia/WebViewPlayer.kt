@@ -18,15 +18,16 @@ import androidx.compose.ui.viewinterop.AndroidView
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun WebViewEmbedPlayer(url: String, title: String, onToggleOrientation: () -> Unit, onFoundStream: (String) -> Unit = {}, onClose: () -> Unit) {
-    var switched by remember { mutableStateOf(false) }
+fun WebViewEmbedPlayer(url: String, title: String, disableSniff: Boolean = false, onToggleOrientation: () -> Unit, onFoundStream: (String, Map<String, String>) -> Unit = { _, _ -> }, onClose: () -> Unit) {
+    var switched by remember { mutableStateOf(disableSniff) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
             WebView(ctx).apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(this@apply, true) }
                 settings.apply {
                     javaScriptEnabled = true; domStorageEnabled = true; useWideViewPort = true
-                    loadWithOverviewMode = true; mediaPlaybackRequiresUserGesture = false
+                    loadWithOverviewMode = true; mediaPlaybackRequiresUserGesture = false; userAgentString = NetClient.UA
                     mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW; safeBrowsingEnabled = false
                 }
                 webChromeClient = WebChromeClient()
@@ -34,7 +35,10 @@ fun WebViewEmbedPlayer(url: String, title: String, onToggleOrientation: () -> Un
                     override fun shouldInterceptRequest(v: WebView?, r: WebResourceRequest?): WebResourceResponse? {
                         val u = r?.url?.toString().orEmpty()
                         if (!switched && (u.contains(".m3u8", true) || u.contains(".mp4", true)) && !u.contains(".js", true)) {
-                            switched = true; v?.post { onFoundStream(u) }
+                            switched = true
+                            val ck = CookieManager.getInstance().getCookie(u) ?: CookieManager.getInstance().getCookie(url).orEmpty()
+                            val hdrs = buildMap { put("Referer", url); if (ck.isNotBlank()) put("Cookie", ck) }
+                            v?.post { onFoundStream(u, hdrs) }
                         }
                         return super.shouldInterceptRequest(v, r)
                     }
@@ -42,7 +46,7 @@ fun WebViewEmbedPlayer(url: String, title: String, onToggleOrientation: () -> Un
                         val u = r?.url?.toString().orEmpty(); return !(u.startsWith("http://") || u.startsWith("https://"))
                     }
                 }
-                loadUrl(url)
+                loadUrl(url, mapOf("Referer" to "https://filmix.my/"))
             }
         })
         Row(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color(0x99000000)).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {

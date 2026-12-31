@@ -74,6 +74,8 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
     val curItem = req.queue.getOrNull(curIdx)
     val curKey = curItem?.mediaKey ?: req.mediaKey
     var webStream by remember(curKey) { mutableStateOf<String?>(null) }
+    var webHdrs by remember(curKey) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var disableSniff by remember(curKey) { mutableStateOf(false) }
     var curQual by remember(curKey) { mutableStateOf(defQual) }
     val qMap = curItem?.qualities?.ifEmpty { null } ?: req.qualities
     val playUrl = webStream ?: qMap[curQual] ?: curItem?.streamUrl?.ifBlank { null } ?: req.streamUrl
@@ -97,7 +99,7 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
         }
     }
     if (playUrl.isBlank() && embedUrl.isNotBlank()) {
-        WebViewEmbedPlayer(embedUrl, curTitle, { orient = OrientationMode.entries[(orient.ordinal + 1) % 3] }, { webStream = it }, onClose)
+        WebViewEmbedPlayer(embedUrl, curTitle, disableSniff, { orient = OrientationMode.entries[(orient.ordinal + 1) % 3] }, { u, h -> webStream = u; webHdrs = h }, onClose)
         return
     }
     val cleanPair = remember(playUrl) {
@@ -121,7 +123,7 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
 
     LaunchedEffect(playUrl) {
         errText = null; isBuffering = true
-        okFactory.setDefaultRequestProperties(req.headers + cleanPair.second)
+        okFactory.setDefaultRequestProperties(req.headers + cleanPair.second + webHdrs)
         val mh = when (curQual) { "360p" -> 360; "480p" -> 480; "720p" -> 720; else -> Int.MAX_VALUE }
         val mw = if (mh == Int.MAX_VALUE) Int.MAX_VALUE else mh * 16 / 9
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setMaxVideoSize(mw, mh).build()
@@ -137,7 +139,7 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
                     retriedHls = true
                     player.setMediaSource(HlsMediaSource.Factory(DefaultDataSource.Factory(ctx, okFactory)).createMediaSource(MediaItem.fromUri(cleanUrl)))
                     player.prepare()
-                } else { errText = "${e.errorCodeName}: ${e.cause?.localizedMessage ?: e.localizedMessage}"; isBuffering = false }
+                } else { if (webStream != null && embedUrl.isNotBlank()) { webStream = null; disableSniff = true; forceWeb = true } else { errText = "${e.errorCodeName}: ${e.cause?.localizedMessage ?: e.localizedMessage}"; isBuffering = false } }
             }
         }
         player.addListener(lst)
@@ -159,7 +161,7 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
     var showDlDlg by remember { mutableStateOf(false) }
     val audioMgr = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     var forceWeb by remember { mutableStateOf(false) }
-    if (forceWeb && embedUrl.isNotBlank()) { WebViewEmbedPlayer(embedUrl, curTitle, { orient = OrientationMode.entries[(orient.ordinal + 1) % 3] }, { webStream = it }, onClose); return }
+    if (forceWeb && embedUrl.isNotBlank()) { WebViewEmbedPlayer(embedUrl, curTitle, disableSniff, { orient = OrientationMode.entries[(orient.ordinal + 1) % 3] }, { u, h -> webStream = u; webHdrs = h }, onClose); return }
 
     Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(locked) {
         detectTapGestures(onTap = { showHud = !showHud }, onDoubleTap = { off ->
