@@ -18,6 +18,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val vodFavorites = MutableStateFlow<List<VodItem>>(emptyList())
     val history = MutableStateFlow<List<WatchHistoryItem>>(emptyList())
     val defaultOrientation = MutableStateFlow(OrientationMode.LANDSCAPE)
+    val defaultQuality = MutableStateFlow("480p")
     val serverUrl = MutableStateFlow("")
     val iptvGridMode = MutableStateFlow(true)
     val iptvByCategory = MutableStateFlow(true)
@@ -42,6 +43,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (saved.isNotBlank()) services.value = json.decodeFromString(saved)
             }
             val orient = db.getSetting("orientation", "LANDSCAPE")
+            defaultQuality.value = db.getSetting("default_quality", "480p")
             defaultOrientation.value = runCatching { OrientationMode.valueOf(orient) }.getOrDefault(OrientationMode.LANDSCAPE)
             serverUrl.value = db.getSetting("server_url", "https://blik.lol/iptv.m3u")
             iptvGridMode.value = db.getSetting("iptv_grid", "1") == "1"
@@ -152,6 +154,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleServicePinned(id: String) = saveServices(services.value.map { if (it.id == id) it.copy(pinnedOnHome = !it.pinnedOnHome) else it })
     fun updateServiceUrl(id: String, url: String) = saveServices(services.value.map { if (it.id == id) it.copy(baseUrl = url.trim()) else it })
     fun resetServices() = saveServices(VodProviders.defaultServices)
+    fun setDefaultQuality(q: String) { defaultQuality.value = q; viewModelScope.launch(Dispatchers.IO) { db.setSetting("default_quality", q) } }
     fun setOrientation(mode: OrientationMode) {
         defaultOrientation.value = mode
         viewModelScope.launch(Dispatchers.IO) { db.setSetting("orientation", mode.name) }
@@ -254,13 +257,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun playVod(item: VodItem, trans: VodTranslation, epIdx: Int) {
+        val dq = defaultQuality.value
         val q = trans.episodes.map {
+            val u = it.qualities[dq] ?: it.qualities["480p"] ?: it.qualities.values.firstOrNull() ?: it.streamUrl
             PlayQueueItem("${item.serviceId}:${item.id}:${trans.name}:s${it.season}e${it.episode}",
-                "${item.title} — ${it.title}", trans.name, it.streamUrl, it.embedUrl, it.season, it.episode)
+                "${item.title} — ${it.title}", trans.name, u, it.embedUrl, it.season, it.episode, it.qualities)
         }
         val cur = q.getOrNull(epIdx) ?: return
         activePlayer.value = PlayerPlayRequest(cur.mediaKey, item.title, "${trans.name} • ${cur.title}",
-            cur.streamUrl, cur.embedUrl, item.posterUrl, emptyMap(), q, epIdx, item.serviceId, item.id, trans.name)
+            cur.streamUrl, cur.embedUrl, item.posterUrl, emptyMap(), q, epIdx, item.serviceId, item.id, trans.name, cur.qualities)
     }
 
     fun playChannel(ch: IptvChannel, list: List<IptvChannel>) {

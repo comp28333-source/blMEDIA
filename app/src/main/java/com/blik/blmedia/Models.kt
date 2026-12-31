@@ -48,7 +48,8 @@ data class VodEpisode(
     val episode: Int = 1,
     val streamUrl: String = "",
     val embedUrl: String = "",
-    val quality: String = "HD"
+    val quality: String = "HD",
+    val qualities: Map<String, String> = emptyMap()
 )
 
 @Immutable
@@ -120,7 +121,8 @@ data class PlayQueueItem(
     val streamUrl: String,
     val embedUrl: String = "",
     val season: Int = 1,
-    val episode: Int = 1
+    val episode: Int = 1,
+    val qualities: Map<String, String> = emptyMap()
 )
 
 @Immutable
@@ -136,5 +138,6 @@ data class PlayerPlayRequest(
     val currentIndex: Int = 0,
     val serviceId: String = "",
     val itemId: String = "",
-    val translation: String = ""
+    val translation: String = "",
+    val qualities: Map<String, String> = emptyMap()
 )

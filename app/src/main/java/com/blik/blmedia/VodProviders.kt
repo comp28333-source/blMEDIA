@@ -22,7 +22,7 @@ object VodProviders {
         VodService("hdrezka", "HDREZKA", "https://hdrezka.ag", "RU/UA", true, true, 2, "Фильмы, сериалы, аниме, дорамы"),
         VodService("eneyida", "ENEYIDA(UA)", "https://eneyida.tv", "UA", true, true, 3, "Український каталог фільмів та аніме"),
         VodService("uakino", "UAKINO(UA)", "https://uakino.me", "UA", true, false, 4, "Фільми, серіали, дорами українською"),
-        VodService("anilibria", "ANILIBRIA", "https://api.anilibria.tv", "RU", true, true, 5, "Аниме в озвучке AniLibria (прямой HLS)"),
+        VodService("anilibria", "ANILIBRIA", "https://aniliberty.top", "RU", true, true, 5, "Аниме в озвучке AniLibria (прямой HLS)"),
         VodService("doramy", "DORAMACLUB", "https://doramy.club", "RU", true, false, 6, "Дорамы Кореи, Китая, Японии"),
         VodService("kodik", "KODIK (Аниме/Дорамы)", "https://shikimori.one", "RU", true, false, 7, "Каталог аниме и дорам"),
         VodService("seasonvar", "SEASONVAR", "http://seasonvar.ru", "RU", true, false, 8, "Русские и зарубежные сериалы"),
@@ -66,24 +66,23 @@ object VodProviders {
         }
     }
 
-    private fun loadAnilibria(base: String, query: String?): List<VodItem> {
-        val url = if (query.isNullOrBlank()) "$base/v3/title/updates?limit=30"
-        else "$base/v3/title/search?search=${URLEncoder.encode(query, "UTF-8")}&limit=30"
-        val txt = NetClient.getText(url) ?: return emptyList()
-        val arr = runCatching { json.parseToJsonElement(txt).jsonObject["list"]?.jsonArray }.getOrNull() ?: return emptyList()
-        return arr.mapNotNull { el ->
-            val o = el.jsonObject
+    private fun loadAnilibria(base: String, query: String?): List<VodItem> = runCatching {
+        val url = if (query.isNullOrBlank()) "$base/api/v1/anime/releases/latest?limit=28"
+        else "$base/api/v1/app/search/releases?query=${URLEncoder.encode(query, "UTF-8")}"
+        val txt = NetClient.getText(url) ?: return@runCatching emptyList()
+        val arr = json.parseToJsonElement(txt).let { (it as? JsonArray) ?: (it as? JsonObject)?.get("data")?.jsonArray } ?: return@runCatching emptyList()
+        arr.mapNotNull { it as? JsonObject }.mapNotNull { o ->
             val id = o["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            val names = o["names"]?.jsonObject
-            val title = names?.get("ru")?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            val pPath = o["posters"]?.jsonObject?.get("medium")?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull.orEmpty()
-            val poster = if (pPath.startsWith("http")) pPath else "https://anilibria.tv$pPath"
-            val yr = o["season"]?.jsonObject?.get("year")?.jsonPrimitive?.contentOrNull.orEmpty()
-            val genres = o["genres"]?.jsonArray?.joinToString(", ") { it.jsonPrimitive.content }.orEmpty()
-            VodItem("anilibria", id, title, names["en"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                poster, yr, "Япония", genres.ifBlank { "Аниме" }, "HD", "Аниме", "$base/v3/title?id=$id")
+            val nObj = o["name"] as? JsonObject
+            val title = nObj?.get("main")?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val en = nObj["english"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val pSrc = (o["poster"] as? JsonObject)?.get("src")?.jsonPrimitive?.contentOrNull.orEmpty()
+            val poster = if (pSrc.startsWith("http")) pSrc else "$base$pSrc"
+            val yr = o["year"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val gen = (o["genres"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull }?.joinToString(", ").orEmpty()
+            VodItem("anilibria", id, title, en, poster, yr, "Япония", gen.ifBlank { "Аниме" }, "HD", "Аниме", "$base/api/v1/anime/releases/$id")
         }
-    }
+    }.getOrDefault(emptyList())
 
     private fun loadShikimori(base: String, query: String?): List<VodItem> {
         val q = if (query.isNullOrBlank()) "$base/api/animes?limit=24&order=popularity"
@@ -101,21 +100,21 @@ object VodProviders {
         }
     }
 
-    private fun loadAnilibriaDetails(item: VodItem): VodDetails? {
-        val txt = NetClient.getText(item.pageUrl) ?: return null
-        val o = runCatching { json.parseToJsonElement(txt).jsonObject }.getOrNull() ?: return null
+    private fun loadAnilibriaDetails(item: VodItem): VodDetails? = runCatching {
+        val txt = NetClient.getText(item.pageUrl) ?: return@runCatching null
+        val o = json.parseToJsonElement(txt) as? JsonObject ?: return@runCatching null
         val desc = o["description"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val player = o["player"]?.jsonObject
-        val host = player?.get("host")?.jsonPrimitive?.contentOrNull?.let { if (it.startsWith("http")) it else "https://$it" } ?: "https://cache.libria.fun"
-        val eps = player?.get("list")?.jsonObject?.entries?.mapNotNull { (_, v) ->
-            val eo = v.jsonObject
-            val num = eo["episode"]?.jsonPrimitive?.intOrNull ?: 1
-            val hls = eo["hls"]?.jsonObject
-            val p = hls?.get("fhd")?.jsonPrimitive?.contentOrNull ?: hls?.get("hd")?.jsonPrimitive?.contentOrNull ?: hls?.get("sd")?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            VodEpisode("ep_$num", "Серия $num", 1, num, if (p.startsWith("http")) p else "$host$p")
+        val eps = (o["episodes"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.mapNotNull { eo ->
+            val num = eo["ordinal"]?.jsonPrimitive?.intOrNull ?: 1
+            val qMap = linkedMapOf<String, String>()
+            eo["hls_480"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http") }?.let { qMap["480p"] = it }
+            eo["hls_720"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http") }?.let { qMap["720p"] = it }
+            eo["hls_1080"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http") }?.let { qMap["1080p"] = it }
+            val defU = qMap["480p"] ?: qMap.values.firstOrNull() ?: return@mapNotNull null
+            VodEpisode("ep_$num", "Серия $num", 1, num, streamUrl = defU, qualities = qMap)
         }?.sortedBy { it.episode } ?: emptyList()
-        return VodDetails(item, desc, listOf(VodTranslation("AniLibria", eps)))
-    }
+        VodDetails(item, desc, listOf(VodTranslation("AniLiberty", eps)))
+    }.getOrNull()
 
     private val imgExtRe = Regex("""\.(?:jpg|jpeg|png|webp|gif)(?:\?.*)?$""", RegexOption.IGNORE_CASE)
     private val streamRe = Regex("""https?://[^\s"'<>\\]+?\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?""")
@@ -247,7 +246,7 @@ object VodProviders {
                 if (d != null && d.translations.any { it.episodes.any { e -> e.streamUrl.isNotBlank() } }) return d.copy(item = item)
             }
         }
-        val kb = if (allowCross) Balancers.kinoboxPlayers("", Balancers.findImdbId(item.origTitle.ifBlank { item.title }), item.title) + Balancers.kodikPlayers("", "", item.title) else emptyList()
+        val kb = if (allowCross) Balancers.allohaPlayers("", Balancers.findImdbId(item.origTitle.ifBlank { item.title }), item.title) else emptyList()
         return VodDetails(item, if (kb.isEmpty()) "Источник недоступен." else "", kb)
     }
 
@@ -285,11 +284,11 @@ object VodProviders {
             else {
                 val cross = parseHtmlDetails(item, allowCross = true)
                 if (cross.translations.isNotEmpty()) cross
-                else VodDetails(item, d?.description.orEmpty(), Balancers.kinoboxPlayers("", Balancers.findImdbId(item.origTitle.ifBlank { item.title }), item.title))
+                else VodDetails(item, d?.description.orEmpty(), Balancers.allohaPlayers("", Balancers.findImdbId(item.origTitle.ifBlank { item.title }), item.title))
             }
         } else if (item.serviceId == "anilibria") loadAnilibriaDetails(item) ?: VodDetails(item)
         else if (item.serviceId == "kodik") {
-            loadAnilibria("https://api.anilibria.tv", item.title).firstOrNull()?.let { loadAnilibriaDetails(it) } ?: parseHtmlDetails(item)
+            loadAnilibria("https://aniliberty.top", item.title).firstOrNull()?.let { loadAnilibriaDetails(it) } ?: parseHtmlDetails(item)
         } else parseHtmlDetails(item)
     }
 }

@@ -17,13 +17,16 @@ object WebExtractor {
                 wv.settings.apply { javaScriptEnabled = true; domStorageEnabled = true; userAgentString = NetClient.UA; loadsImagesAutomatically = false }
                 wv.webViewClient = object : WebViewClient() {
                     override fun onPageFinished(v: WebView?, u: String?) {
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            v?.evaluateJavascript("(function(){return document.documentElement.outerHTML;})()") { raw ->
-                                val clean = raw?.let { runCatching { VodProviders.json.parseToJsonElement(it).let { el -> (el as? kotlinx.serialization.json.JsonPrimitive)?.content } }.getOrNull() }
-                                if (cont.isActive) cont.resume(clean)
-                                wv.destroy()
-                            }
-                        }, 700L)
+                        fun poll(tries: Int) {
+                            Handler(Looper.getMainLooper()).postDelayed({
+                                v?.evaluateJavascript("(function(){return document.documentElement.outerHTML;})()") { raw ->
+                                    val clean = raw?.let { runCatching { VodProviders.json.parseToJsonElement(it).let { el -> (el as? kotlinx.serialization.json.JsonPrimitive)?.content } }.getOrNull() }
+                                    if (clean != null && (clean.contains("within.website") || clean.contains("не бот")) && tries > 0) poll(tries - 1)
+                                    else { if (cont.isActive) cont.resume(clean); wv.destroy() }
+                                }
+                            }, 900L)
+                        }
+                        poll(8)
                     }
                 }
                 cont.invokeOnCancellation { Handler(Looper.getMainLooper()).post { wv.destroy() } }

@@ -48,9 +48,19 @@ object Balancers {
         }
     }.getOrDefault(emptyList())
 
-    private fun expandLink(raw: String, quals: List<String>): String {
-        val q = listOf("1080", "720", "480", "360").firstOrNull { quals.isEmpty() || quals.contains(it) } ?: "480"
-        return raw.replace("%s", q)
+    private fun extractQualities(raw: String, quals: List<String>): Map<String, String> {
+        if (raw.isBlank() || raw.contains("abuse_", true)) return emptyMap()
+        val m = linkedMapOf<String, String>()
+        val list = if (quals.isNotEmpty()) quals else listOf("360", "480", "720", "1080")
+        for (q in list) {
+            val u = when {
+                raw.contains("%s") -> raw.replace("%s", q)
+                Regex("""\[[^\]]+\]""").containsMatchIn(raw) -> raw.replace(Regex("""\[[^\]]+\]"""), q)
+                else -> raw
+            }
+            if (u.startsWith("http")) m["${q}p"] = u
+        }
+        return m
     }
 
     fun findImdbId(q: String): String = runCatching {
@@ -68,58 +78,47 @@ object Balancers {
         val links = o?.get("player_links").obj()
         val out = mutableListOf<VodTranslation>()
         links?.get("movie").arr()?.mapNotNull { it.obj() }?.forEach { mo ->
-            val u = expandLink(mo["link"].str(), mo["qualities"].arr()?.map { it.str() } ?: emptyList())
-            if (u.startsWith("http")) out += VodTranslation(mo["translation"].str().ifBlank { "Filmix" }, listOf(VodEpisode("fx", "Смотреть", 1, 1, streamUrl = u)))
+            val tr = mo["translation"].str().ifBlank { "Filmix" }
+            if (tr.contains("Заблокировано", true)) return@forEach
+            val qMap = extractQualities(mo["link"].str(), mo["qualities"].arr()?.map { it.str() } ?: emptyList())
+            val defU = qMap["480p"] ?: qMap.values.firstOrNull().orEmpty()
+            if (defU.isNotBlank()) out += VodTranslation(tr, listOf(VodEpisode("fx", "Смотреть", 1, 1, streamUrl = defU, qualities = qMap)))
         }
         links?.get("playlist").obj()?.forEach { (sk, sv) ->
             val sNum = sk.filter { it.isDigit() }.toIntOrNull() ?: 1
             sv.obj()?.forEach { (trName, epMap) ->
                 val eps = epMap.obj()?.entries?.mapNotNull { (ek, ev) ->
                     val eo = ev.obj() ?: return@mapNotNull null
-                    val u = expandLink(eo["link"].str(), eo["qualities"].arr()?.map { it.str() } ?: emptyList())
+                    val qMap = extractQualities(eo["link"].str(), eo["qualities"].arr()?.map { it.str() } ?: emptyList())
+                    val defU = qMap["480p"] ?: qMap.values.firstOrNull() ?: return@mapNotNull null
                     val eNum = ek.filter { it.isDigit() }.toIntOrNull() ?: 1
-                    if (u.startsWith("http")) VodEpisode("s${sNum}e${eNum}", "Сезон $sNum • Серия $eNum", sNum, eNum, streamUrl = u) else null
+                    VodEpisode("s${sNum}e${eNum}", "Сезон $sNum • Серия $eNum", sNum, eNum, streamUrl = defU, qualities = qMap)
                 }?.sortedBy { it.episode } ?: emptyList()
                 if (eps.isNotEmpty()) out += VodTranslation("$trName (S$sNum)", eps)
             }
         }
-        val extra = if (out.isEmpty()) kinoboxPlayers(kpId, imdbId, item.title) + kodikPlayers(kpId, imdbId, item.title) else emptyList()
-        VodDetails(item, desc, out + extra)
+        val bal = if (out.isEmpty()) allohaPlayers(kpId, imdbId, item.title) else emptyList()
+        VodDetails(item, desc, out + bal)
     }.getOrNull()
 
-    fun kinoboxPlayers(kpId: String, imdbId: String, title: String): List<VodTranslation> = runCatching {
-        val qs = listOfNotNull(kpId.takeIf { it.isNotBlank() && it != "0" }?.let { "kinopoisk=$it" },
-            imdbId.takeIf { it.startsWith("tt") }?.let { "imdb=$it" }, "title=${URLEncoder.encode(title, "UTF-8")}")
-        val hdrs = mapOf("Referer" to "https://kinobox.tv/", "Origin" to "https://kinobox.tv")
+    fun allohaPlayers(kpId: String, imdbId: String, title: String): List<VodTranslation> = runCatching {
+        val tok = "04941a9a3ca3ac16e2b4327347bbc1"
+        val qs = listOfNotNull(kpId.takeIf { it.isNotBlank() && it != "0" }?.let { "kp=$it" },
+            imdbId.takeIf { it.startsWith("tt") }?.let { "imdb=$it" }, "name=${URLEncoder.encode(title, "UTF-8")}")
         for (q in qs) {
-            val txt = NetClient.getText("https://kinobox.tv/api/players?$q", hdrs) ?: continue
-            val arr = json.parseToJsonElement(txt).arr() ?: continue
-            val res = arr.mapNotNull { it.obj() }.mapNotNull { o ->
-                val type = o["type"].str().ifBlank { "Балансер" }
-                val iframe = o["iframeUrl"].str().ifBlank { return@mapNotNull null }
-                val url = if (iframe.startsWith("//")) "https:$iframe" else iframe
-                val direct = NetClient.getText(url, hdrs)?.let { streamRe.find(it)?.value?.replace("\\/", "/") }.orEmpty()
-                VodTranslation(type, listOf(VodEpisode("kb_$type", "Смотреть ($type)", 1, 1, streamUrl = direct, embedUrl = if (direct.isBlank()) url else "")))
+            val txt = NetClient.getText("https://api.alloha.tv/?token=$tok&$q") ?: continue
+            val data = json.parseToJsonElement(txt).obj()?.get("data").obj() ?: continue
+            val out = mutableListOf<VodTranslation>()
+            data["translation_iframe"].obj()?.values?.mapNotNull { it.obj() }?.forEach { t ->
+                val tr = t["name"].str().ifBlank { "Alloha" }
+                val ifr = t["iframe"].str().ifBlank { return@forEach }
+                out += VodTranslation(tr, listOf(VodEpisode("al_$tr", "Смотреть ($tr)", 1, 1, embedUrl = ifr)))
             }
-            if (res.isNotEmpty()) return@runCatching res
+            if (out.isEmpty()) data["iframe"].str().takeIf { it.startsWith("http") }?.let {
+                out += VodTranslation("Alloha", listOf(VodEpisode("al_def", "Смотреть", 1, 1, embedUrl = it)))
+            }
+            if (out.isNotEmpty()) return@runCatching out
         }
         emptyList()
-    }.getOrDefault(emptyList())
-
-    fun kodikPlayers(kpId: String, imdbId: String, title: String): List<VodTranslation> = runCatching {
-        val tok = "447d179e875efe44217f20d1ee2146be"
-        val q = when {
-            kpId.isNotBlank() && kpId != "0" -> "kinopoisk_id=$kpId"
-            imdbId.startsWith("tt") -> "imdb_id=$imdbId"
-            else -> "title=${URLEncoder.encode(title, "UTF-8")}"
-        }
-        val txt = NetClient.getText("https://kodikapi.com/search?token=$tok&$q&with_episodes=true") ?: return@runCatching emptyList()
-        val arr = json.parseToJsonElement(txt).obj()?.get("results").arr() ?: return@runCatching emptyList()
-        arr.take(5).mapNotNull { it.obj() }.mapNotNull { o ->
-            val tr = o["translation"].obj()?.get("title").str().ifBlank { "Kodik" }
-            val link = o["link"].str().ifBlank { return@mapNotNull null }
-            val url = if (link.startsWith("//")) "https:$link" else link
-            VodTranslation("Kodik ($tr)", listOf(VodEpisode("kd_$tr", "Смотреть", 1, 1, embedUrl = url)))
-        }
     }.getOrDefault(emptyList())
 }

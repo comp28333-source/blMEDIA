@@ -135,6 +135,9 @@ fun DetailsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val isFav = favs.any { it.serviceId == d.item.serviceId && it.id == d.item.id }
     var tab by remember { mutableIntStateOf(1) }
     var selectedTrans by remember(d.item.id) { mutableStateOf<VodTranslation?>(null) }
+    var dlEp by remember { mutableStateOf<VodEpisode?>(null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val defQual by vm.defaultQuality.collectAsState()
 
     Column(Modifier.fillMaxSize().background(Color(0xFF0D1118))) {
         Row(Modifier.fillMaxWidth().background(BlBlue).padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -174,7 +177,7 @@ fun DetailsScreen(vm: MainViewModel, onBack: () -> Unit) {
             items(d.translations) { tr ->
                 ListItem(leadingContent = { Icon(Icons.Default.Folder, null, tint = Color(0xFF4F829D), modifier = Modifier.size(34.dp)) },
                     headlineContent = { Text(d.item.title, fontWeight = FontWeight.Medium) },
-                    supportingContent = { Text("${tr.name} (${tr.episodes.size})") },
+                    supportingContent = { Text("${tr.name} (${tr.episodes.size})") }, trailingContent = { if (tr.episodes.size == 1 && tr.episodes.first().streamUrl.isNotBlank()) IconButton(onClick = { dlEp = tr.episodes.first() }) { Icon(Icons.Default.Download, null, tint = Color(0xFF00B8FF)) } },
                     modifier = Modifier.clickable { if (tr.episodes.size == 1) vm.playVod(d.item, tr, 0) else selectedTrans = tr })
                 HorizontalDivider()
             }
@@ -184,11 +187,17 @@ fun DetailsScreen(vm: MainViewModel, onBack: () -> Unit) {
             LazyColumn {
                 itemsIndexed(selectedTrans!!.episodes) { idx, ep ->
                     ListItem(leadingContent = { Icon(Icons.Default.PlayCircleOutline, null, tint = BlBlue) },
-                        headlineContent = { Text(ep.title) }, modifier = Modifier.clickable { vm.playVod(d.item, selectedTrans!!, idx) })
+                        headlineContent = { Text(ep.title) }, trailingContent = { if (ep.streamUrl.isNotBlank()) IconButton(onClick = { dlEp = ep }) { Icon(Icons.Default.Download, null, tint = Color(0xFF00B8FF)) } }, modifier = Modifier.clickable { vm.playVod(d.item, selectedTrans!!, idx) })
                     HorizontalDivider()
                 }
             }
         }
+    }
+    dlEp?.let { ep ->
+        val qMap = ep.qualities.ifEmpty { mapOf(defQual to ep.streamUrl) }
+        AlertDialog(onDismissRequest = { dlEp = null }, title = { Text("Скачать: ${ep.title}") }, text = {
+            Column { qMap.forEach { (q, u) -> TextButton(onClick = { VideoDownloader.download(ctx, "${d.item.title} ${ep.title}", q, u); dlEp = null }, modifier = Modifier.fillMaxWidth()) { Text("⬇ Скачать $q") } } }
+        }, confirmButton = { TextButton(onClick = { dlEp = null }) { Text("Закрыть") } })
     }
 }
 
@@ -196,11 +205,14 @@ fun DetailsScreen(vm: MainViewModel, onBack: () -> Unit) {
 fun SettingsScreen(vm: MainViewModel) {
     val services by vm.services.collectAsState()
     val orient by vm.defaultOrientation.collectAsState()
+    val defQual by vm.defaultQuality.collectAsState()
     val srvUrl by vm.serverUrl.collectAsState()
     var editService by remember { mutableStateOf<VodService?>(null) }
     var serverText by remember(srvUrl) { mutableStateOf(srvUrl.ifBlank { "https://blik.lol/iptv.m3u" }) }
 
     LazyColumn(Modifier.fillMaxSize().background(Color(0xFF0D1118))) {
+        item { Text("КАЧЕСТВО ПО УМОЛЧАНИЮ", color = BlBlue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(14.dp)) }
+        item { Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("360p", "480p", "720p", "1080p").forEach { q -> FilterChip(selected = defQual == q, onClick = { vm.setDefaultQuality(q) }, label = { Text(q) }) } } }
         item { Text("ОРИЕНТАЦИЯ ПЛЕЕРА ПО УМОЛЧАНИЮ", color = BlBlue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(14.dp)) }
         item {
             Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

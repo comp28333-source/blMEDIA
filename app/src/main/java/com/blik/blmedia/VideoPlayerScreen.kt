@@ -68,12 +68,15 @@ fun BufferingAnimation(label: String, pct: Int) {
 fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> Unit) {
     val ctx = LocalContext.current; val view = LocalView.current; val act = ctx as? Activity
     val defOrient by vm.defaultOrientation.collectAsState()
+    val defQual by vm.defaultQuality.collectAsState()
     var orient by remember { mutableStateOf(defOrient) }
     var curIdx by remember(req) { mutableIntStateOf(req.currentIndex) }
     val curItem = req.queue.getOrNull(curIdx)
     val curKey = curItem?.mediaKey ?: req.mediaKey
     var webStream by remember(curKey) { mutableStateOf<String?>(null) }
-    val playUrl = webStream ?: curItem?.streamUrl?.ifBlank { null } ?: req.streamUrl
+    var curQual by remember(curKey) { mutableStateOf(defQual) }
+    val qMap = curItem?.qualities?.ifEmpty { null } ?: req.qualities
+    val playUrl = webStream ?: qMap[curQual] ?: curItem?.streamUrl?.ifBlank { null } ?: req.streamUrl
     val embedUrl = curItem?.embedUrl?.ifBlank { null } ?: req.embedUrl
     val curTitle = curItem?.title ?: req.title
 
@@ -119,6 +122,9 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
     LaunchedEffect(playUrl) {
         errText = null; isBuffering = true
         okFactory.setDefaultRequestProperties(req.headers + cleanPair.second)
+        val mh = when (curQual) { "360p" -> 360; "480p" -> 480; "720p" -> 720; else -> Int.MAX_VALUE }
+        val mw = if (mh == Int.MAX_VALUE) Int.MAX_VALUE else mh * 16 / 9
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setMaxVideoSize(mw, mh).build()
         player.setMediaItem(MediaItem.fromUri(cleanUrl)); player.prepare()
         val saved = vm.getSavedPos(curKey); if (saved > 3000L) player.seekTo(saved)
     }
@@ -149,6 +155,8 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var gestureHud by remember { mutableStateOf<String?>(null) }
     var showTracks by remember { mutableStateOf(false) }
+    var showQualDlg by remember { mutableStateOf(false) }
+    var showDlDlg by remember { mutableStateOf(false) }
     val audioMgr = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     var forceWeb by remember { mutableStateOf(false) }
     if (forceWeb && embedUrl.isNotBlank()) { WebViewEmbedPlayer(embedUrl, curTitle, { orient = OrientationMode.entries[(orient.ordinal + 1) % 3] }, { webStream = it }, onClose); return }
@@ -204,6 +212,8 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
                     Text("${orient.label} • ${req.subtitle}", color = Color(0xFFB0BEC5), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
                 if (!locked) {
+                    TextButton(onClick = { showQualDlg = true }) { Text(curQual, color = Color(0xFF00E5FF)) }
+                    IconButton(onClick = { showDlDlg = true }) { Icon(Icons.Default.Download, null, tint = Color.White) }
                     IconButton(onClick = { showTracks = true }) { Icon(Icons.Default.Subtitles, null, tint = Color.White) }
                     IconButton(onClick = { resizeMode = if (resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT }) {
                         Icon(Icons.Default.AspectRatio, null, tint = Color.White)
@@ -232,6 +242,27 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
                 }
             }
         }
+        if (showQualDlg) AlertDialog(onDismissRequest = { showQualDlg = false }, title = { Text("Качество видео") }, text = {
+            Column {
+                val opts = if (qMap.isNotEmpty()) qMap.keys.toList() else listOf("360p", "480p", "720p", "1080p", "Авто")
+                opts.forEach { q ->
+                    TextButton(onClick = {
+                        curQual = q; showQualDlg = false
+                        val mh = when (q) { "360p" -> 360; "480p" -> 480; "720p" -> 720; else -> Int.MAX_VALUE }
+                        val mw = if (mh == Int.MAX_VALUE) Int.MAX_VALUE else mh * 16 / 9
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setMaxVideoSize(mw, mh).build()
+                    }, modifier = Modifier.fillMaxWidth()) { Text(if (q == curQual) "✓ $q" else q) }
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { showQualDlg = false }) { Text("Закрыть") } })
+        if (showDlDlg) AlertDialog(onDismissRequest = { showDlDlg = false }, title = { Text("Скачать видео") }, text = {
+            Column {
+                val dlMap = qMap.ifEmpty { mapOf(curQual to cleanUrl) }
+                dlMap.forEach { (q, u) ->
+                    TextButton(onClick = { VideoDownloader.download(ctx, curTitle, q, u); showDlDlg = false }, modifier = Modifier.fillMaxWidth()) { Text("⬇ Скачать $q") }
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { showDlDlg = false }) { Text("Отмена") } })
         if (showTracks) AlertDialog(onDismissRequest = { showTracks = false }, title = { Text("Аудио / Субтитры") }, text = {
             Column {
                 player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO || it.type == C.TRACK_TYPE_TEXT }.forEachIndexed { idx, g ->
