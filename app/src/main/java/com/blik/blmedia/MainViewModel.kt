@@ -88,11 +88,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val first = pls.firstOrNull { it.id == savedPl }?.id ?: pls.first().id
             selectedPlaylistId.value = first
             channels.value = db.getChannels(first); refreshMyUrls()
-            pls.firstOrNull { it.isBuiltIn && it.autoUpdate }?.let {
-                if (db.getSetting("builtin_ver") != "4" || System.currentTimeMillis() - it.lastUpdated > 6 * 3600_000L) {
-                    db.setSetting("builtin_ver", "4"); syncBuiltIn(it.id)
-                }
+                        if (pls.none { it.url == "builtin_2" }) {
+                val id2 = db.upsertPlaylist(IptvPlaylist(0, "★ Сборный UA/RU/Кино/Релакс", "builtin_2", isBuiltIn = true, autoUpdate = true))
+                db.replacePlaylistChannels(id2, IptvManager.seedFallbackChannels(id2))
+                pls = db.getPlaylists(); playlists.value = pls; syncBuiltIn(id2)
             }
+            pls.filter { it.isBuiltIn && it.autoUpdate }.forEach {
+                if (db.getSetting("builtin_ver") != "4" || System.currentTimeMillis() - it.lastUpdated > 6 * 3600_000L) syncBuiltIn(it.id)
+            }; db.setSetting("builtin_ver", "4")
         }
     }
 
@@ -104,7 +107,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun syncBuiltIn(playlistId: Long) {
         viewModelScope.launch(Dispatchers.IO) {
-            val fresh = IptvManager.fetchBuiltInPlaylist(playlistId)
+            val is2 = playlists.value.firstOrNull { it.id == playlistId }?.url == "builtin_2"
+            val fresh = if (is2) IptvManager.fetchBuiltIn2Playlist(playlistId) else IptvManager.fetchBuiltInPlaylist(playlistId)
             db.replacePlaylistChannels(playlistId, fresh)
             playlists.value.firstOrNull { it.id == playlistId }?.let {
                 db.upsertPlaylist(it.copy(lastUpdated = System.currentTimeMillis()))
@@ -192,6 +196,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) { db.setSetting("orientation", mode.name) }
     }
     
+        fun enableBuiltIn2() = viewModelScope.launch(Dispatchers.IO) {
+        var b = db.getPlaylists().firstOrNull { it.url == "builtin_2" }
+        if (b == null) {
+            val id = db.upsertPlaylist(IptvPlaylist(0, "★ Сборный UA/RU/Кино/Релакс", "builtin_2", isBuiltIn = true, autoUpdate = true))
+            b = db.getPlaylists().first { it.id == id }; syncBuiltIn(id)
+        }
+        playlists.value = db.getPlaylists(); selectPlaylist(b.id)
+    }
     fun enableBuiltInPlaylist() {
         viewModelScope.launch(Dispatchers.IO) {
             var b = db.getPlaylists().firstOrNull { it.isBuiltIn }

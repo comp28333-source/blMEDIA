@@ -81,6 +81,7 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
                     HorizontalDivider()
                     DropdownMenuItem(text = { Text("★ МОЙ ПЛЕЙЛИСТ") }, onClick = { vm.openMyPlaylist(); showPlMenu = false })
                     DropdownMenuItem(text = { Text("💾 Сохранить M3U в файл...") }, onClick = { showPlMenu = false; saveM3u.launch("${curPl?.name ?: "playlist"}.m3u") })
+                    DropdownMenuItem(text = { Text("★ Сборный UA/RU/Кино/Релакс") }, onClick = { vm.enableBuiltIn2(); showPlMenu = false })
                     DropdownMenuItem(text = { Text("★ Включить встроенный blMEDIA ТВ") }, onClick = { vm.enableBuiltInPlaylist(); showPlMenu = false })
                     DropdownMenuItem(text = { Text("📂 Загрузить M3U с устройства") }, onClick = { showPlMenu = false; filePicker.launch(arrayOf("*/*")) })
                     DropdownMenuItem(text = { Text("⚙ Управление плейлистами") }, onClick = { showPlMenu = false; showManagePls = true })
