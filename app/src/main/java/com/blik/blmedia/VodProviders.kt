@@ -247,13 +247,15 @@ object VodProviders {
                 if (d != null && d.translations.any { it.episodes.any { e -> e.streamUrl.isNotBlank() } }) return d.copy(item = item)
             }
         }
-        return VodDetails(item, "Источник заблокирован или недоступен. Попробуйте другой каталог.")
+        val kb = if (allowCross) Balancers.kinoboxPlayers("", item.title) else emptyList()
+        return VodDetails(item, if (kb.isEmpty()) "Источник недоступен." else "", kb)
     }
 
     private fun VodItem.baseUrlOrDef() = Regex("""^https?://[^/]+""").find(pageUrl)?.value ?: "https://hdrezka.ag"
 
     suspend fun loadCatalog(service: VodService, catId: String) = withContext(Dispatchers.IO) {
         when (service.id) {
+            "filmix" -> Balancers.filmixCatalog(catId).ifEmpty { parseHtmlCatalog(service, categoryPath(service, catId)) }
             "anilibria" -> loadAnilibria(service.baseUrl, null)
             "kodik" -> loadShikimori(service.baseUrl, null)
             "hdrezka" -> {
@@ -267,6 +269,7 @@ object VodProviders {
     suspend fun search(service: VodService, query: String) = withContext(Dispatchers.IO) {
         val q = URLEncoder.encode(query, "UTF-8")
         when (service.id) {
+            "filmix" -> Balancers.filmixCatalog("all", query).ifEmpty { parseHtmlCatalog(service, "${service.baseUrl.trimEnd('/')}/search/$q") }
             "anilibria" -> loadAnilibria(service.baseUrl, query)
             "kodik" -> loadShikimori(service.baseUrl, query)
             "filmix" -> parseHtmlCatalog(service, "${service.baseUrl.trimEnd('/')}/search/$q")
@@ -276,7 +279,10 @@ object VodProviders {
     }
 
     suspend fun loadDetails(item: VodItem): VodDetails = withContext(Dispatchers.IO) {
-        if (item.serviceId == "anilibria") loadAnilibriaDetails(item) ?: VodDetails(item)
+        if (item.pageUrl.startsWith("filmix_api:")) {
+            val d = Balancers.filmixDetails(item)
+            if (d != null && d.translations.isNotEmpty()) d else VodDetails(item, "", Balancers.kinoboxPlayers("", item.title))
+        } else if (item.serviceId == "anilibria") loadAnilibriaDetails(item) ?: VodDetails(item)
         else if (item.serviceId == "kodik") {
             loadAnilibria("https://api.anilibria.tv", item.title).firstOrNull()?.let { loadAnilibriaDetails(it) } ?: parseHtmlDetails(item)
         } else parseHtmlDetails(item)

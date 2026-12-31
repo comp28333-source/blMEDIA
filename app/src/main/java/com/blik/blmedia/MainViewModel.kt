@@ -71,7 +71,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             selectedPlaylistId.value = first
             channels.value = db.getChannels(first)
             pls.firstOrNull { it.isBuiltIn && it.autoUpdate }?.let {
-                if (System.currentTimeMillis() - it.lastUpdated > 6 * 3600_000L) syncBuiltIn(it.id)
+                if (db.getSetting("builtin_ver") != "2" || System.currentTimeMillis() - it.lastUpdated > 6 * 3600_000L) {
+                    db.setSetting("builtin_ver", "2"); syncBuiltIn(it.id)
+                }
             }
         }
     }

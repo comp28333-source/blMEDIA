@@ -37,11 +37,23 @@ object IptvManager {
     private val attrRe = Regex("""([\w-]+)="([^"]*)"""")
     private val builtInFeeds = listOf(
         "Украина 🇺🇦" to "https://iptv-org.github.io/iptv/countries/ua.m3u",
-        "Русские" to "https://iptv-org.github.io/iptv/countries/ru.m3u",
-        "Фильмовые 🎬" to "https://iptv-org.github.io/iptv/categories/movies.m3u",
-        "Мультфильмы 🧸" to "https://iptv-org.github.io/iptv/categories/animation.m3u",
-        "Развлекательные ⭐" to "https://iptv-org.github.io/iptv/categories/entertainment.m3u"
+        "Украина 🇺🇦" to "https://iptv-org.github.io/iptv/languages/ukr.m3u",
+        "Русские 🇷🇺" to "https://iptv-org.github.io/iptv/countries/ru.m3u",
+        "Русские 🇷🇺" to "https://iptv-org.github.io/iptv/languages/rus.m3u",
+        "Музыка и Релакс 🎵" to "https://iptv-org.github.io/iptv/categories/music.m3u",
+        "Музыка и Релакс 🎵" to "https://iptv-org.github.io/iptv/categories/relax.m3u"
     )
+    private fun smartCat(name: String, baseCat: String): String {
+        if (baseCat.contains("Музыка")) return baseCat
+        val n = name.lowercase()
+        return when {
+            Regex("мульт|дет|kids|піксель|нікелодеон|карусель|плюсплюс|малятко|disney").containsMatchIn(n) -> "Мультфильмы 🧸"
+            Regex("кино|фильм|фільм|cinema|tv1000|vip|комед|боевик|сериал|movie|иллюз|дом кино").containsMatchIn(n) -> "Фильмовые 🎬"
+            Regex("развлек|юмор|тнт|стс|новый|тет|к1|к2|квартал|шоу|comedy|перец|пятниц").containsMatchIn(n) -> "Развлекательные ⭐"
+            Regex("муз|music|mtv|ru\.tv|муз-тв|bridge|релакс|relax|chill|природ").containsMatchIn(n) -> "Музыка и Релакс 🎵"
+            else -> baseCat
+        }
+    }
     fun parseM3u(text: String, playlistId: Long = 1L, forceGroup: String? = null): List<IptvChannel> {
         val res = mutableListOf<IptvChannel>()
         var name = ""; var group = forceGroup ?: "Общие"; var logo = ""; var tvg = ""; var ua = ""; var ref = ""
@@ -77,7 +89,7 @@ object IptvManager {
         val seen = HashSet<String>(); val all = mutableListOf<IptvChannel>()
         for ((cat, url) in builtInFeeds) {
             val txt = NetClient.getText(url) ?: continue
-            for (ch in parseM3u(txt, playlistId, forceGroup = cat).take(120)) if (seen.add(ch.streamUrl)) all += ch
+            for (ch in parseM3u(txt, playlistId, forceGroup = cat).take(160)) if (seen.add(ch.streamUrl)) all += ch.copy(groupTitle = smartCat(ch.name, cat))
         }
         if (all.isEmpty()) seedFallbackChannels(playlistId) else all
     }
