@@ -86,8 +86,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             selectedPlaylistId.value = first
             channels.value = db.getChannels(first); refreshMyUrls()
             pls.firstOrNull { it.isBuiltIn && it.autoUpdate }?.let {
-                if (db.getSetting("builtin_ver") != "3" || System.currentTimeMillis() - it.lastUpdated > 6 * 3600_000L) {
-                    db.setSetting("builtin_ver", "3"); syncBuiltIn(it.id)
+                if (db.getSetting("builtin_ver") != "4" || System.currentTimeMillis() - it.lastUpdated > 6 * 3600_000L) {
+                    db.setSetting("builtin_ver", "4"); syncBuiltIn(it.id)
                 }
             }
         }
@@ -115,7 +115,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         catalogLoading.value = true; catalogRows.value = emptyMap()
         viewModelScope.launch {
             val cats = VodProviders.categoriesFor(service.id).map { it.id }
-            val res = if (service.id == "alloha") {
+            val res = if (service.id == "hdrezka") {
+                val first = cats.firstOrNull()?.let { it to VodProviders.loadCatalog(service, it).take(14) }
+                val rest = coroutineScope { cats.drop(1).map { cid -> async { cid to VodProviders.loadCatalog(service, cid).take(14) } }.awaitAll() }
+                (listOfNotNull(first) + rest).filter { it.second.isNotEmpty() }.toMap()
+            } else if (service.id == "alloha") {
                 cats.associateWith { cid -> delay(250L); VodProviders.loadCatalog(service, cid).take(14) }.filterValues { it.isNotEmpty() }
             } else coroutineScope {
                 cats.map { cid -> async { cid to VodProviders.loadCatalog(service, cid).take(14) } }.awaitAll()
@@ -279,9 +283,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun checkChannelsAvailability() {
         if (checkingChannels.value) return
         checkingChannels.value = true
-        val list = channels.value.take(80)
+        val list = channels.value
+        val done = java.util.concurrent.atomic.AtomicInteger(0)
         viewModelScope.launch(Dispatchers.IO) {
-            val sem = kotlinx.coroutines.sync.Semaphore(8)
+            val sem = kotlinx.coroutines.sync.Semaphore(16)
             coroutineScope {
                 list.map { ch ->
                     async {
@@ -289,6 +294,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         try {
                             val st = IptvManager.checkStreamAlive(ch.streamUrl)
                             if (st == ChannelStatus.OFFLINE) db.deleteChannel(ch.id) else db.updateChannelStatus(ch.id, st)
+                            val d = done.incrementAndGet(); if (d % 20 == 0) toastMsg.value = "Проверка: $d / ${list.size}"
                         } finally { sem.release() }
                     }
                 }.awaitAll()

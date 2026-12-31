@@ -42,8 +42,8 @@ object NetClient {
 object IptvManager {
     private val attrRe = Regex("""([\w-]+)="([^"]*)"""")
     private val builtInFeeds = listOf(
-        "Украина 🇺🇦" to "https://iptv-org.github.io/iptv/countries/ua.m3u",
-        "Украина 🇺🇦" to "https://iptv-org.github.io/iptv/languages/ukr.m3u",
+        "Украинские 🇺🇦" to "https://iptv-org.github.io/iptv/countries/ua.m3u",
+        "Украинские 🇺🇦" to "https://iptv-org.github.io/iptv/languages/ukr.m3u",
         "Русские 🇷🇺" to "https://iptv-org.github.io/iptv/countries/ru.m3u",
         "Русские 🇷🇺" to "https://iptv-org.github.io/iptv/languages/rus.m3u",
         "Музыка и Релакс 🎵" to "https://iptv-org.github.io/iptv/categories/music.m3u",
@@ -90,15 +90,15 @@ object IptvManager {
         for (c in channels) { appendLine("""#EXTINF:-1 tvg-id="${c.tvgId}" tvg-logo="${c.logoUrl}" group-title="${c.groupTitle}",${c.name}"""); appendLine(c.streamUrl) }
     }
     fun seedFallbackChannels(playlistId: Long) = listOf(
-        IptvChannel(0, playlistId, "1+1 Марафон", "Украина 🇺🇦", "", "https://live-1plus1.1plus1.video/live/1plus1.m3u8"),
-        IptvChannel(0, playlistId, "ICTV", "Украина 🇺🇦", "", "https://live.starlight.media/ictv/ictv.m3u8"),
-        IptvChannel(0, playlistId, "СТБ", "Украина 🇺🇦", "", "https://live.starlight.media/stb/stb.m3u8")
+        IptvChannel(0, playlistId, "1+1 Марафон", "Украинские 🇺🇦", "", "https://live-1plus1.1plus1.video/live/1plus1.m3u8"),
+        IptvChannel(0, playlistId, "ICTV", "Украинские 🇺🇦", "", "https://live.starlight.media/ictv/ictv.m3u8"),
+        IptvChannel(0, playlistId, "СТБ", "Украинские 🇺🇦", "", "https://live.starlight.media/stb/stb.m3u8")
     )
     suspend fun fetchBuiltInPlaylist(playlistId: Long): List<IptvChannel> = withContext(Dispatchers.IO) {
         val seen = HashSet<String>(); val all = mutableListOf<IptvChannel>()
         for ((cat, url) in builtInFeeds) {
             val txt = NetClient.getText(url) ?: continue
-            for (ch in parseM3u(txt, playlistId, forceGroup = cat).take(160)) if (seen.add(ch.streamUrl)) all += ch.copy(groupTitle = smartCat(ch.name, cat))
+            for (ch in parseM3u(txt, playlistId, forceGroup = cat).take(160)) if (!ch.name.contains("megogo", true) && !ch.streamUrl.contains("megogo", true) && seen.add(ch.streamUrl)) all += ch.copy(groupTitle = smartCat(ch.name, cat))
         }
         if (all.isEmpty()) seedFallbackChannels(playlistId) else all
     }
@@ -107,8 +107,18 @@ object IptvManager {
         val clean = url.substringBefore("|")
         runCatching {
             val req = Request.Builder().url(clean).header("User-Agent", NetClient.UA).get().build()
-            NetClient.mediaHttp.newBuilder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).build()
-                .newCall(req).execute().use { if (it.code in 200..399) ChannelStatus.ONLINE else ChannelStatus.OFFLINE }
+            NetClient.mediaHttp.newBuilder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS).build()
+                .newCall(req).execute().use { r ->
+                    if (r.code !in 200..399) return@use ChannelStatus.OFFLINE
+                    val ct = r.header("Content-Type").orEmpty()
+                    if (ct.contains("text/html", true)) return@use ChannelStatus.OFFLINE
+                    if (clean.contains(".m3u8", true)) {
+                        val buf = ByteArray(512); val n = r.body?.byteStream()?.read(buf) ?: 0
+                        val head = String(buf, 0, n.coerceAtLeast(0))
+                        if (!head.contains("#EXTM3U")) return@use ChannelStatus.OFFLINE
+                    }
+                    ChannelStatus.ONLINE
+                }
         }.getOrDefault(ChannelStatus.OFFLINE)
     }
 }

@@ -9,6 +9,8 @@ import kotlinx.coroutines.*
 import kotlin.coroutines.resume
 
 object WebExtractor {
+    private val cookies = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun getCookie(url: String): String = cookies[Regex("^https?://[^/]+").find(url)?.value.orEmpty()].orEmpty()
     @SuppressLint("SetJavaScriptEnabled")
     suspend fun fetchHtml(ctx: Context, url: String, timeoutMs: Long = 10_000L): String? = withTimeoutOrNull(timeoutMs) {
         withContext(Dispatchers.Main) {
@@ -22,7 +24,8 @@ object WebExtractor {
                                 v?.evaluateJavascript("(function(){return document.documentElement.outerHTML;})()") { raw ->
                                     val clean = raw?.let { runCatching { VodProviders.json.parseToJsonElement(it).let { el -> (el as? kotlinx.serialization.json.JsonPrimitive)?.content } }.getOrNull() }
                                     if (clean != null && (clean.contains("within.website") || clean.contains("не бот") || clean.contains("Just a moment")) && tries > 0) poll(tries - 1)
-                                    else { if (cont.isActive) cont.resume(clean); wv.destroy() }
+                                    else { val host = Regex("^https?://[^/]+").find(u ?: url)?.value; if (host != null) CookieManager.getInstance().getCookie(host)?.let { cookies[host] = it }
+                                    if (cont.isActive) cont.resume(clean); wv.destroy() }
                                 }
                             }, 900L)
                         }
@@ -56,7 +59,8 @@ object WebExtractor {
                                             Handler(Looper.getMainLooper()).postDelayed({
                                                 v?.evaluateJavascript("(function(){return window.__r;})()") { res ->
                                                     val clean = res?.takeIf { it != "null" }?.let { runCatching { VodProviders.json.parseToJsonElement(it).let { el -> (el as? kotlinx.serialization.json.JsonPrimitive)?.content } }.getOrNull() }
-                                                    if (clean != null || n <= 0) { if (cont.isActive) cont.resume(clean); wv.destroy() } else waitRes(n - 1)
+                                                    if (clean != null || n <= 0) { val host = Regex("^https?://[^/]+").find(u ?: url)?.value; if (host != null) CookieManager.getInstance().getCookie(host)?.let { cookies[host] = it }
+                                    if (cont.isActive) cont.resume(clean); wv.destroy() } else waitRes(n - 1)
                                                 }
                                             }, 350L)
                                         }

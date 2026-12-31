@@ -10,7 +10,7 @@ object VodProviders {
     private var appCtx: android.content.Context? = null
     fun init(ctx: android.content.Context) { appCtx = ctx.applicationContext }
     private suspend fun fetchSmart(url: String): String? {
-        val h = NetClient.getText(url)
+        val ck = WebExtractor.getCookie(url); val h = NetClient.getText(url, if (ck.isNotBlank()) mapOf("Cookie" to ck) else emptyMap())
         if (!h.isNullOrBlank() && h.length > 1500 && !h.contains("Just a moment", true) && !h.contains("within.website") && !h.contains("не бот")) return h
         return appCtx?.let { WebExtractor.fetchHtml(it, url) } ?: h
     }
@@ -86,16 +86,16 @@ object VodProviders {
                 val t = (sugs[i] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
                 val d = (datas.getOrNull(i) as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
                 val sid = Regex("""serial-(\d+)""").find(d)?.groupValues?.get(1).orEmpty()
-                VodItem("seasonvar", sid.ifBlank { "sv_$i" }, t, "", "https://cdn.seasonvar.ru/oblojka/$sid.jpg", "", "Мир", "Сериал", "HD", "Сериал", "$base/${d.trimStart('/')}")
+                VodItem("seasonvar", sid.ifBlank { "sv_$i" }, t, "", "http://cdn.seasonvar.ru/oblojka/small/$sid.jpg", "", "Мир", "Сериал", "HD", "Сериал", "$base/${d.trimStart('/')}")
             }
         }
         val html = NetClient.getText("$base/") ?: return@runCatching emptyList()
         val doc = Jsoup.parse(html, base)
         doc.select("a[href^=/serial-]").distinctBy { it.attr("href") }.take(32).mapIndexedNotNull { idx, a ->
             val href = a.absUrl("href"); val sid = Regex("""serial-(\d+)""").find(href)?.groupValues?.get(1) ?: return@mapIndexedNotNull null
-            val t = a.selectFirst(".pgs-sinfo-t, span, b")?.text()?.trim()?.ifBlank { null } ?: a.text().trim()
+            val t = (a.selectFirst(".pgs-sinfo-t, span, b")?.text()?.trim()?.ifBlank { null } ?: a.text().trim()).trimStart('/', ' ')
             if (t.length < 2) return@mapIndexedNotNull null
-            VodItem("seasonvar", sid, t, "", "https://cdn.seasonvar.ru/oblojka/$sid.jpg", "", "Мир", "Сериал", "HD", "Сериал", href)
+            VodItem("seasonvar", sid, t, "", "http://cdn.seasonvar.ru/oblojka/small/$sid.jpg", "", "Мир", "Сериал", "HD", "Сериал", href)
         }
     }.getOrDefault(emptyList())
 
@@ -229,7 +229,7 @@ object VodProviders {
                     async {
                         val body = "id=$id&translator_id=$tid&season=$sNum&episode=$eNum&action=get_stream"
                         val uAj = "$base/ajax/get_cdn_series/?t=${System.currentTimeMillis()}"
-                        val r = NetClient.postForm(uAj, mapOf("id" to id, "translator_id" to tid, "season" to "$sNum", "episode" to "$eNum", "action" to "get_stream"), mapOf("Referer" to pageUrl, "X-Requested-With" to "XMLHttpRequest"))?.takeIf { it.contains("url") } ?: appCtx?.let { WebExtractor.postInWebView(it, pageUrl, uAj, body) }
+                        val r = NetClient.postForm(uAj, mapOf("id" to id, "translator_id" to tid, "season" to "$sNum", "episode" to "$eNum", "action" to "get_stream"), buildMap { put("Referer", pageUrl); put("X-Requested-With", "XMLHttpRequest"); val ck = WebExtractor.getCookie(pageUrl); if (ck.isNotBlank()) put("Cookie", ck) })?.takeIf { it.contains("url") } ?: appCtx?.let { WebExtractor.postInWebView(it, pageUrl, uAj, body) }
                         val u = r?.let { runCatching { json.parseToJsonElement(it).jsonObject["url"]?.jsonPrimitive?.contentOrNull }.getOrNull() }.orEmpty()
                         decodeRezka(u).lastOrNull()?.copy(id = "s${sNum}e${eNum}", title = "Сезон $sNum • Серия $eNum", season = sNum, episode = eNum)
                     }
@@ -238,7 +238,7 @@ object VodProviders {
             } else {
                 val body = "id=$id&translator_id=$tid&action=get_movie"
                 val uAj = "$base/ajax/get_cdn_series/?t=${System.currentTimeMillis()}"
-                val r = NetClient.postForm(uAj, mapOf("id" to id, "translator_id" to tid, "action" to "get_movie"), mapOf("Referer" to pageUrl, "X-Requested-With" to "XMLHttpRequest"))?.takeIf { it.contains("url") } ?: appCtx?.let { WebExtractor.postInWebView(it, pageUrl, uAj, body) } ?: return@mapNotNull null
+                val r = NetClient.postForm(uAj, mapOf("id" to id, "translator_id" to tid, "action" to "get_movie"), buildMap { put("Referer", pageUrl); put("X-Requested-With", "XMLHttpRequest"); val ck = WebExtractor.getCookie(pageUrl); if (ck.isNotBlank()) put("Cookie", ck) })?.takeIf { it.contains("url") } ?: appCtx?.let { WebExtractor.postInWebView(it, pageUrl, uAj, body) } ?: return@mapNotNull null
                 val u = runCatching { json.parseToJsonElement(r).jsonObject["url"]?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty()
                 val eps = decodeRezka(u); if (eps.isNotEmpty()) VodTranslation(tname, eps) else null
             }
@@ -281,7 +281,7 @@ object VodProviders {
             if (eps.isNotEmpty()) return VodDetails(item, desc, listOf(VodTranslation(item.serviceId.uppercase(), eps)))
         }
         if (allowCross) {
-            for (srv in defaultServices.filter { it.id in listOf("eneyida", "uakino", "kinodb") && it.id != item.serviceId }) {
+            for (srv in defaultServices.filter { it.id in listOf("hdrezka", "eneyida", "uakino") && it.id != item.serviceId }) {
                 val nrm = item.title.lowercase().trim()
                 val hit = search(srv, item.title).firstOrNull { it.title.lowercase().contains(nrm) || nrm.contains(it.title.lowercase()) } ?: continue
                 val d = if (srv.id == "anilibria") loadAnilibriaDetails(hit) else parseHtmlDetails(hit, allowCross = false)

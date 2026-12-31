@@ -115,8 +115,8 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
     val okFactory = remember { OkHttpDataSource.Factory(NetClient.mediaHttp).setUserAgent(NetClient.UA) }
     val player = remember {
         val rf = DefaultRenderersFactory(ctx).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER).setEnableDecoderFallback(true)
-        val ts = DefaultTrackSelector(ctx).apply { parameters = buildUponParameters().setAllowAudioMixedMimeTypeAdaptiveness(true).setAllowAudioMixedSampleRateAdaptiveness(true).setExceedAudioConstraintsIfNecessary(true).build() }
-        ExoPlayer.Builder(ctx, rf).setTrackSelector(ts).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, okFactory))).build().apply { playWhenReady = true }
+        val ts = DefaultTrackSelector(ctx).apply { parameters = buildUponParameters().setAllowAudioMixedMimeTypeAdaptiveness(true).setAllowAudioMixedSampleRateAdaptiveness(true).setExceedAudioConstraintsIfNecessary(true).setMaxAudioChannelCount(2).setPreferredAudioMimeTypes(MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_MPEG, MimeTypes.AUDIO_OPUS).build() }
+        ExoPlayer.Builder(ctx, rf).setTrackSelector(ts).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, okFactory))).build().apply { setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true); playWhenReady = true }
     }
     var isBuffering by remember { mutableStateOf(true) }
     var bufPct by remember { mutableIntStateOf(0) }
@@ -220,6 +220,7 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
                 if (!locked) {
                     TextButton(onClick = { showQualDlg = true }) { Text(curQual, color = Color(0xFF00E5FF)) }
                     IconButton(onClick = { showDlDlg = true }) { Icon(Icons.Default.Download, null, tint = Color.White) }
+                    IconButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW).apply { setDataAndType(Uri.parse(cleanUrl), "video/*") }) } }) { Icon(Icons.Default.OpenInNew, null, tint = Color.White) }
                     IconButton(onClick = { showTracks = true }) { Icon(Icons.Default.Subtitles, null, tint = Color.White) }
                     IconButton(onClick = { resizeMode = if (resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT }) {
                         Icon(Icons.Default.AspectRatio, null, tint = Color.White)

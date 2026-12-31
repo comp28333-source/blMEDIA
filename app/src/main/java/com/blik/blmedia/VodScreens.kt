@@ -140,7 +140,7 @@ fun CatalogServiceScreen(service: VodService, vm: MainViewModel, onOpenItem: (Vo
                         Text("${service.name} / $catTitle", fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                         Button(onClick = { selectedCat = cats.firstOrNull { it.id == catId }; vm.openCategoryGrid(service, catId) },
                             colors = ButtonDefaults.buttonColors(containerColor = BlBlue), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-                            Text("ОТКРЫТЬ", style = MaterialTheme.typography.labelSmall)
+                            Text("ОТКРЫТЬ", color = Color.White, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                     if (!singleCat) LazyRow(contentPadding = PaddingValues(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -196,7 +196,7 @@ fun DetailsScreen(vm: MainViewModel, onBack: () -> Unit) {
             Spacer(Modifier.height(12.dp)); Text(d.description.ifBlank { "Описание отсутствует." })
         } else if (selectedTrans == null) {
             if (d.translations.isEmpty()) Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text("Видео не найдено на этом источнике", color = Color(0xFFA8B8CE))
+                Text("Видео не найдено (${NetClient.lastErr.ifBlank { "источник пуст" }})", color = Color(0xFFA8B8CE))
                 Spacer(Modifier.height(10.dp))
                 Text(d.description.ifBlank { "Попробуйте поиск по названию в другом каталоге (Eneyida / UAKino / AniLibria)" }, color = Color.Gray, style = MaterialTheme.typography.bodySmall)
             } else LazyColumn(Modifier.fillMaxSize()) {
@@ -238,28 +238,28 @@ fun SettingsScreen(vm: MainViewModel) {
     var serverText by remember(srvUrl) { mutableStateOf(srvUrl.ifBlank { "https://blik.lol/iptv.m3u" }) }
 
     LazyColumn(Modifier.fillMaxSize().background(Color(0xFF0D1118))) {
-        item { Text("КАЧЕСТВО ПО УМОЛЧАНИЮ", color = BlBlue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(14.dp)) }
+        item { Text("КАЧЕСТВО ПО УМОЛЧАНИЮ", color = Color.White, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(14.dp)) }
         item { Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("360p", "480p", "720p", "1080p").forEach { q -> FilterChip(selected = defQual == q, onClick = { vm.setDefaultQuality(q) }, label = { Text(q) }) } } }
-        item { Text("ОРИЕНТАЦИЯ ПРИЛОЖЕНИЯ ПО УМОЛЧАНИЮ", color = BlBlue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(14.dp)) }
-        item { Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { OrientationMode.entries.forEach { m -> FilterChip(selected = appOrient == m, onClick = { vm.setAppOrientation(m) }, label = { Text(m.label) }) } } }
-        item { Text("ОРИЕНТАЦИЯ ПЛЕЕРА ПО УМОЛЧАНИЮ", color = BlBlue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(14.dp)) }
+        item { Text("ОРИЕНТАЦИЯ ПРИЛОЖЕНИЯ ПО УМОЛЧАНИЮ", color = Color.White, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(14.dp)) }
+        item { Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { OrientationMode.entries.forEach { m -> FilterChip(selected = appOrient == m, onClick = { vm.setAppOrientation(m) }, label = { Text(if (m == OrientationMode.AUTO) "Авто" else m.label, maxLines = 1, softWrap = false) }) } } }
+        item { Text("ОРИЕНТАЦИЯ ПЛЕЕРА ПО УМОЛЧАНИЮ", color = Color.White, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(14.dp)) }
         item {
             Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OrientationMode.entries.forEach { m ->
-                    FilterChip(selected = orient == m, onClick = { vm.setOrientation(m) }, label = { Text(m.label) })
+                    FilterChip(selected = orient == m, onClick = { vm.setOrientation(m) }, label = { Text(if (m == OrientationMode.AUTO) "Авто" else m.label, maxLines = 1, softWrap = false) })
                 }
             }
         }
         item {
             Column(Modifier.padding(14.dp)) {
-                Text("ПЛЕЙЛИСТ С СЕРВЕРА (M3U)", color = BlBlue, style = MaterialTheme.typography.labelLarge)
+                Text("ПЛЕЙЛИСТ С СЕРВЕРА (M3U)", color = Color.White, style = MaterialTheme.typography.labelLarge)
                 OutlinedTextField(value = serverText, onValueChange = { serverText = it }, label = { Text("URL сервера") }, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
                 Button(onClick = { vm.importM3uUrl("Сервер blik.lol", serverText, isServer = true) }) { Text("Загрузить и обновить с сервера") }
             }
             HorizontalDivider()
             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("НАСТРОЙКА СЕРВИСОВ", color = BlBlue, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                Text("НАСТРОЙКА СЕРВИСОВ", color = Color.White, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                 TextButton(onClick = { vm.resetServices() }) { Text("Сброс") }
             }
         }
