@@ -35,6 +35,7 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
     val selPlId by vm.selectedPlaylistId.collectAsState()
     val channels by vm.channels.collectAsState()
     val gridMode by vm.iptvGridMode.collectAsState()
+    val cardSize by vm.iptvCardSize.collectAsState()
     val byCat by vm.iptvByCategory.collectAsState()
     val tab by vm.iptvTab.collectAsState()
     val savedCat by vm.iptvSelectedCat.collectAsState()
@@ -78,6 +79,7 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
             }
             IconButton(onClick = { showManagePls = true }) { Icon(Icons.Default.PlaylistPlay, null, tint = Color(0xFF00E5FF)) }
             IconButton(onClick = { showSearch = !showSearch }) { Icon(Icons.Default.Search, null, tint = Color.White) }
+            IconButton(onClick = { vm.cycleIptvCardSize() }) { Icon(Icons.Default.PhotoSizeSelectLarge, null, tint = Color.White) }
             IconButton(onClick = { vm.toggleIptvGrid() }) { Icon(if (gridMode) Icons.Default.ViewList else Icons.Default.GridView, null, tint = Color.White) }
             IconButton(onClick = { vm.toggleIptvCat() }) { Icon(Icons.Default.Category, null, tint = if (byCat) Color(0xFF00E5FF) else Color.White) }
             IconButton(onClick = { vm.checkChannelsAvailability() }) {
@@ -124,14 +126,14 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
                     }
                 }
             }
-            if (gridMode) LazyVerticalGrid(columns = GridCells.Adaptive(130.dp), contentPadding = PaddingValues(8.dp),
+            if (gridMode) LazyVerticalGrid(columns = GridCells.Adaptive(when (cardSize) { 1 -> 165.dp; 2 -> 215.dp; else -> 130.dp }), contentPadding = PaddingValues(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                 items(shown, key = { it.id }) { ch ->
-                    ChannelTile(ch, { vm.playChannel(ch, shown) }, { vm.toggleChannelFav(ch) }, { editCh = ch })
+                    ChannelTile(ch, cardSize, { vm.playChannel(ch, shown) }, { vm.toggleChannelFav(ch) }, { editCh = ch })
                 }
             } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(shown, key = { it.id }) { ch ->
-                    ChannelRow(ch, { vm.playChannel(ch, shown) }, { vm.toggleChannelFav(ch) }, { editCh = ch })
+                    ChannelRow(ch, cardSize, { vm.playChannel(ch, shown) }, { vm.toggleChannelFav(ch) }, { editCh = ch })
                 }
             }
         }
@@ -144,28 +146,31 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
 }
 
 @Composable
-fun ChannelTile(ch: IptvChannel, onPlay: () -> Unit, onFav: () -> Unit, onEdit: () -> Unit) {
+fun ChannelTile(ch: IptvChannel, sz: Int, onPlay: () -> Unit, onFav: () -> Unit, onEdit: () -> Unit) {
+    val ico = when (sz) { 1 -> 54.dp; 2 -> 72.dp; else -> 40.dp }; val fnt = when (sz) { 1 -> 14.sp; 2 -> 16.sp; else -> 12.sp }
     val dot = when (ch.status) { ChannelStatus.ONLINE -> Color(0xFF00E676); ChannelStatus.OFFLINE -> Color(0xFFFF5252); else -> Color.Gray }
     Column(Modifier.clip(RoundedCornerShape(4.dp)).background(TvCard).clickable(onClick = onPlay).padding(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (ch.logoUrl.isNotBlank()) AsyncImage(ch.logoUrl, null, contentScale = ContentScale.Fit, modifier = Modifier.size(40.dp))
-            else Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Text(ch.name.take(1).uppercase(), color = Color(0xFF81D4FA), fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+            if (ch.logoUrl.isNotBlank()) AsyncImage(ch.logoUrl, null, contentScale = ContentScale.Fit, modifier = Modifier.size(ico))
+            else Box(Modifier.size(ico), contentAlignment = Alignment.Center) { Text(ch.name.take(1).uppercase(), color = Color(0xFF81D4FA), fontSize = 22.sp, fontWeight = FontWeight.Bold) }
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(8.dp).background(dot, CircleShape))
             IconButton(onClick = onFav, modifier = Modifier.size(26.dp)) { Icon(if (ch.isFavorite) Icons.Default.Star else Icons.Default.StarBorder, null, tint = Color(0xFFFFD54F), modifier = Modifier.size(18.dp)) }
             IconButton(onClick = onEdit, modifier = Modifier.size(26.dp)) { Icon(Icons.Default.Edit, null, tint = Color.LightGray, modifier = Modifier.size(16.dp)) }
         }
         Spacer(Modifier.height(6.dp))
-        Text(ch.name, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+        Text(ch.name, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = fnt, lineHeight = (fnt.value + 4).sp)
     }
 }
 
 @Composable
-fun ChannelRow(ch: IptvChannel, onPlay: () -> Unit, onFav: () -> Unit, onEdit: () -> Unit) {
+fun ChannelRow(ch: IptvChannel, sz: Int, onPlay: () -> Unit, onFav: () -> Unit, onEdit: () -> Unit) {
+    val pad = when (sz) { 1 -> 14.dp; 2 -> 18.dp; else -> 10.dp }; val ico = when (sz) { 1 -> 40.dp; 2 -> 56.dp; else -> 28.dp }; val fnt = when (sz) { 1 -> 16.sp; 2 -> 18.sp; else -> 14.sp }
     val dot = when (ch.status) { ChannelStatus.ONLINE -> Color(0xFF00E676); ChannelStatus.OFFLINE -> Color(0xFFFF5252); else -> Color.Gray }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(TvCard).clickable(onClick = onPlay).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(9.dp).background(dot, CircleShape)); Spacer(Modifier.width(10.dp))
-        Text(ch.name, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(TvCard).clickable(onClick = onPlay).padding(pad), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(9.dp).background(dot, CircleShape)); Spacer(Modifier.width(8.dp))
+        if (ch.logoUrl.isNotBlank()) { AsyncImage(ch.logoUrl, null, contentScale = ContentScale.Fit, modifier = Modifier.size(ico)); Spacer(Modifier.width(8.dp)) }
+        Text(ch.name, color = Color.White, fontSize = fnt, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(ch.groupTitle, color = Color.Gray, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(end = 8.dp))
         IconButton(onClick = onFav, modifier = Modifier.size(28.dp)) { Icon(if (ch.isFavorite) Icons.Default.Star else Icons.Default.StarBorder, null, tint = Color(0xFFFFD54F)) }
         IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.Edit, null, tint = Color.LightGray) }

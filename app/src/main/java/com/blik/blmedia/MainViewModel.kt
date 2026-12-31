@@ -21,6 +21,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val defaultQuality = MutableStateFlow("480p")
     val serverUrl = MutableStateFlow("")
     val iptvGridMode = MutableStateFlow(true)
+    val iptvCardSize = MutableStateFlow(0)
     val iptvByCategory = MutableStateFlow(true)
     val iptvTab = MutableStateFlow(2)
     val iptvSelectedCat = MutableStateFlow("")
@@ -47,6 +48,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             defaultOrientation.value = runCatching { OrientationMode.valueOf(orient) }.getOrDefault(OrientationMode.LANDSCAPE)
             serverUrl.value = db.getSetting("server_url", "https://blik.lol/iptv.m3u")
             iptvGridMode.value = db.getSetting("iptv_grid", "1") == "1"
+            iptvCardSize.value = db.getSetting("iptv_card_size", "0").toIntOrNull() ?: 0
             iptvByCategory.value = db.getSetting("iptv_cat", "1") == "1"
             iptvTab.value = db.getSetting("iptv_tab", "2").toIntOrNull() ?: 2
             iptvSelectedCat.value = db.getSetting("iptv_sel_cat", "")
@@ -180,6 +182,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) { db.setSetting("last_playlist_id", id.toString()); channels.value = db.getChannels(id) }
     }
 
+    fun cycleIptvCardSize() { val n = (iptvCardSize.value + 1) % 3; iptvCardSize.value = n; viewModelScope.launch(Dispatchers.IO) { db.setSetting("iptv_card_size", n.toString()) }; toastMsg.value = listOf("Мелкие", "Средние", "Крупные")[n] }
     fun toggleIptvGrid() { iptvGridMode.value = !iptvGridMode.value; viewModelScope.launch(Dispatchers.IO) { db.setSetting("iptv_grid", if (iptvGridMode.value) "1" else "0") } }
     fun setIptvTab(t: Int) { iptvTab.value = t; viewModelScope.launch(Dispatchers.IO) { db.setSetting("iptv_tab", t.toString()) } }
     fun setIptvSelectedCat(c: String) { iptvSelectedCat.value = c; viewModelScope.launch(Dispatchers.IO) { db.setSetting("iptv_sel_cat", c) } }

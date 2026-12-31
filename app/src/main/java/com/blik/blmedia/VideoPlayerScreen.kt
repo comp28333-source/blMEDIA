@@ -76,6 +76,7 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
     var webStream by remember(curKey) { mutableStateOf<String?>(null) }
     var webHdrs by remember(curKey) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var disableSniff by remember(curKey) { mutableStateOf(false) }
+    var forceWeb by remember(curKey) { mutableStateOf(false) }
     var curQual by remember(curKey) { mutableStateOf(defQual) }
     val qMap = curItem?.qualities?.ifEmpty { null } ?: req.qualities
     val playUrl = webStream ?: qMap[curQual] ?: curItem?.streamUrl?.ifBlank { null } ?: req.streamUrl
@@ -160,7 +161,6 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
     var showQualDlg by remember { mutableStateOf(false) }
     var showDlDlg by remember { mutableStateOf(false) }
     val audioMgr = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    var forceWeb by remember { mutableStateOf(false) }
     if (forceWeb && embedUrl.isNotBlank()) { WebViewEmbedPlayer(embedUrl, curTitle, disableSniff, { orient = OrientationMode.entries[(orient.ordinal + 1) % 3] }, { u, h -> webStream = u; webHdrs = h }, onClose); return }
 
     Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(locked) {

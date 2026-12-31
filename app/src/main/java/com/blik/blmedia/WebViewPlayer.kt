@@ -24,7 +24,7 @@ fun WebViewEmbedPlayer(url: String, title: String, disableSniff: Boolean = false
         AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
             WebView(ctx).apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(this@apply, true) }
+                val wv = this; CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(wv, true) }
                 settings.apply {
                     javaScriptEnabled = true; domStorageEnabled = true; useWideViewPort = true
                     loadWithOverviewMode = true; mediaPlaybackRequiresUserGesture = false; userAgentString = NetClient.UA
