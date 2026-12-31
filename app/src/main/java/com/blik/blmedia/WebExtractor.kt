@@ -1,0 +1,58 @@
+package com.blik.blmedia
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.webkit.*
+import kotlinx.coroutines.*
+import kotlin.coroutines.resume
+
+object WebExtractor {
+    @SuppressLint("SetJavaScriptEnabled")
+    suspend fun fetchHtml(ctx: Context, url: String, timeoutMs: Long = 10_000L): String? = withTimeoutOrNull(timeoutMs) {
+        withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine { cont ->
+                val wv = WebView(ctx.applicationContext)
+                wv.settings.apply { javaScriptEnabled = true; domStorageEnabled = true; userAgentString = NetClient.UA; loadsImagesAutomatically = false }
+                wv.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(v: WebView?, u: String?) {
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            v?.evaluateJavascript("(function(){return document.documentElement.outerHTML;})()") { raw ->
+                                val clean = raw?.let { runCatching { VodProviders.json.parseToJsonElement(it).let { el -> (el as? kotlinx.serialization.json.JsonPrimitive)?.content } }.getOrNull() }
+                                if (cont.isActive) cont.resume(clean)
+                                wv.destroy()
+                            }
+                        }, 700L)
+                    }
+                }
+                cont.invokeOnCancellation { Handler(Looper.getMainLooper()).post { wv.destroy() } }
+                wv.loadUrl(url)
+            }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    suspend fun sniffStream(ctx: Context, url: String, timeoutMs: Long = 11_000L): String? = withTimeoutOrNull(timeoutMs) {
+        withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine { cont ->
+                val wv = WebView(ctx.applicationContext)
+                wv.settings.apply { javaScriptEnabled = true; domStorageEnabled = true; mediaPlaybackRequiresUserGesture = false; userAgentString = NetClient.UA }
+                wv.webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(v: WebView?, r: WebResourceRequest?): WebResourceResponse? {
+                        val u = r?.url?.toString().orEmpty()
+                        if ((u.contains(".m3u8", true) || u.contains(".mp4", true)) && !u.contains(".js", true) && !u.contains("poster", true)) {
+                            if (cont.isActive) { cont.resume(u); Handler(Looper.getMainLooper()).post { wv.destroy() } }
+                        }
+                        return super.shouldInterceptRequest(v, r)
+                    }
+                    override fun onPageFinished(v: WebView?, u: String?) {
+                        v?.evaluateJavascript("setTimeout(function(){var b=document.querySelector('.play,.pjs-play,[data-play],video');if(b)b.click();},500);", null)
+                    }
+                }
+                cont.invokeOnCancellation { Handler(Looper.getMainLooper()).post { wv.destroy() } }
+                wv.loadUrl(url)
+            }
+        }
+    }
+}

@@ -35,6 +35,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val searchResults = MutableStateFlow<List<VodItem>>(emptyList())
 
     init {
+        VodProviders.init(app)
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val saved = db.getSetting("vod_services")
@@ -203,6 +204,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun saveChannel(ch: IptvChannel) = viewModelScope.launch(Dispatchers.IO) { db.upsertChannel(ch); channels.value = db.getChannels(selectedPlaylistId.value) }
     fun deleteChannel(id: Long) = viewModelScope.launch(Dispatchers.IO) { db.deleteChannel(id); channels.value = db.getChannels(selectedPlaylistId.value) }
     fun toggleChannelFav(ch: IptvChannel) = viewModelScope.launch(Dispatchers.IO) { db.toggleChannelFavorite(ch.id, !ch.isFavorite); channels.value = db.getChannels(selectedPlaylistId.value) }
+    
+    fun updatePlaylistMeta(p: IptvPlaylist) = viewModelScope.launch(Dispatchers.IO) {
+        db.upsertPlaylist(p); playlists.value = db.getPlaylists()
+    }
+    fun syncPlaylist(p: IptvPlaylist) {
+        if (p.isBuiltIn) syncBuiltIn(p.id)
+        else if (p.url.startsWith("http", true)) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val chs = IptvManager.fetchFromUrl(p.url, p.id)
+                if (chs.isNotEmpty()) {
+                    db.replacePlaylistChannels(p.id, chs)
+                    db.upsertPlaylist(p.copy(lastUpdated = System.currentTimeMillis()))
+                    playlists.value = db.getPlaylists()
+                    if (selectedPlaylistId.value == p.id) channels.value = db.getChannels(p.id)
+                    toastMsg.value = "Обновлено: ${chs.size} кан."
+                } else toastMsg.value = "Ошибка обновления URL"
+            }
+        }
+    }
+
     fun deletePlaylist(id: Long) = viewModelScope.launch(Dispatchers.IO) {
         db.deletePlaylist(id); val pls = db.getPlaylists(); playlists.value = pls
         val next = pls.firstOrNull()?.id ?: 0L; selectedPlaylistId.value = next; channels.value = db.getChannels(next)

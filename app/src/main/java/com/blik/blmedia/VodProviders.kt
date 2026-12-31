@@ -7,6 +7,13 @@ import org.jsoup.Jsoup
 import java.net.URLEncoder
 
 object VodProviders {
+    private var appCtx: android.content.Context? = null
+    fun init(ctx: android.content.Context) { appCtx = ctx.applicationContext }
+    private suspend fun fetchSmart(url: String): String? {
+        val h = NetClient.getText(url)
+        if (!h.isNullOrBlank() && h.length > 1500 && !h.contains("Just a moment", true)) return h
+        return appCtx?.let { WebExtractor.fetchHtml(it, url) } ?: h
+    }
     val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val yearRe = Regex("""\b(19\d{2}|20[0-3]\d)\b""")
 
@@ -50,6 +57,7 @@ object VodProviders {
                 "films" -> "$b/filmy/"; "series" -> "$b/seriesss/"; "cartoons" -> "$b/cartoon/"
                 "anime" -> "$b/animeukr/"; "doramy" -> "$b/seriesss/doramy/"; else -> b
             }
+            "filmix" -> when (catId) { "films" -> "$b/films/"; "series" -> "$b/seria/"; "cartoons" -> "$b/mults/"; "anime" -> "$b/anime/"; "4k" -> "$b/4k/"; else -> b }
             "doramy" -> if (catId == "all") b else "$b/country/"
             else -> when (catId) {
                 "films" -> "$b/films/"; "series" -> "$b/series/"; "cartoons" -> "$b/multfilmy/"
@@ -112,12 +120,12 @@ object VodProviders {
     private val imgExtRe = Regex("""\.(?:jpg|jpeg|png|webp|gif)(?:\?.*)?$""", RegexOption.IGNORE_CASE)
     private val streamRe = Regex("""https?://[^\s"'<>\\]+?\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?""")
 
-    private fun parseHtmlCatalog(service: VodService, url: String): List<VodItem> {
-        val html = NetClient.getText(url) ?: return emptyList()
+    private suspend fun parseHtmlCatalog(service: VodService, url: String): List<VodItem> {
+        val html = fetchSmart(url) ?: return emptyList()
         val doc = Jsoup.parse(html, service.baseUrl)
         val cards = doc.select("div.b-content__inline_item, article.short, article.shortstory, div.movie-item, div.short-item, div.post-item")
         return cards.take(36).mapIndexedNotNull { idx, el ->
-            val link = el.selectFirst("div.b-content__inline_item-link a, h2 a, h3 a, .title a, .movie-title a, a[href$=.html]")
+            val link = el.selectFirst("div.b-content__inline_item-link a, div.name a, .name a, h2 a, h3 a, .title a, .movie-title a, a[href$=.html]")
                 ?: el.select("a[href]").firstOrNull { !imgExtRe.containsMatchIn(it.absUrl("href")) } ?: return@mapIndexedNotNull null
             val href = link.absUrl("href").takeIf { it.startsWith("http") && !imgExtRe.containsMatchIn(it) } ?: return@mapIndexedNotNull null
             val title = el.selectFirst("div.b-content__inline_item-link a, h2, h3, .title, .movie-title, .short_title")?.text()?.trim()
@@ -138,17 +146,17 @@ object VodProviders {
     private fun rezkaMirrors(base: String) = listOf(base, "https://hdrezka.ag", "https://hdrezka.me", "https://rezka.ag", "https://hdrezka.tv").distinct()
     private fun filmixMirrors(base: String) = listOf(base, "https://filmix.my", "https://filmix.ac", "https://filmix.fm").distinct()
 
-    private fun fetchWithMirrors(url: String, mirrors: List<String>): Pair<String, String>? {
+    private suspend fun fetchWithMirrors(url: String, mirrors: List<String>): Pair<String, String>? {
         val path = Regex("""^https?://[^/]+""").replace(url, "")
         for (m in mirrors) {
             val u = m.trimEnd('/') + path
-            val h = NetClient.getText(u)
+            val h = fetchSmart(u)
             if (!h.isNullOrBlank() && h.length > 1500 && !h.contains("Just a moment", true)) return u to h
         }
         return null
     }
 
-    private fun extractFilmixStreams(item: VodItem): List<VodTranslation> {
+    private suspend fun extractFilmixStreams(item: VodItem): List<VodTranslation> {
         val id = Regex("""/(\d+)-""").find(item.pageUrl)?.groupValues?.get(1) ?: return emptyList()
         for (m in filmixMirrors(Regex("""https?://[^/]+""").find(item.pageUrl)?.value ?: "https://filmix.my")) {
             val res = NetClient.postForm("${m.trimEnd('/')}/api/movies/player_data",
@@ -157,6 +165,8 @@ object VodProviders {
             val urls = streamRe.findAll(res).map { it.value.replace("\\/", "/") }.distinct().take(6).toList()
             if (urls.isNotEmpty()) return listOf(VodTranslation("Filmix HD", urls.mapIndexed { i, u -> VodEpisode("fx_$i", "Поток ${i + 1}", 1, i + 1, streamUrl = u) }))
         }
+        val sniffed = appCtx?.let { WebExtractor.sniffStream(it, item.pageUrl) }
+        if (!sniffed.isNullOrBlank()) return listOf(VodTranslation("Filmix", listOf(VodEpisode("fx_wv", "Видео", 1, 1, streamUrl = sniffed))))
         return emptyList()
     }
 
@@ -202,11 +212,11 @@ object VodProviders {
         }
     }
 
-    private fun extractIframeStreams(iframeUrl: String, ref: String): List<VodEpisode> {
+    private suspend fun extractIframeStreams(iframeUrl: String, ref: String): List<VodEpisode> {
         val h = NetClient.getText(iframeUrl, mapOf("Referer" to ref)) ?: return listOf(VodEpisode("emb", "Плеер (WebView)", 1, 1, embedUrl = iframeUrl))
         val found = streamRe.findAll(h).map { it.value.replace("\\/", "/") }.distinct().take(6).toList()
         return if (found.isNotEmpty()) found.mapIndexed { i, u -> VodEpisode("st_$i", "Видео ${i + 1}", 1, i + 1, streamUrl = u) }
-        else listOf(VodEpisode("emb", "Плеер (WebView)", 1, 1, embedUrl = iframeUrl))
+        else { val sn = appCtx?.let { WebExtractor.sniffStream(it, iframeUrl) }; if (!sn.isNullOrBlank()) listOf(VodEpisode("sn", "Видео (ExoPlayer)", 1, 1, streamUrl = sn)) else listOf(VodEpisode("emb", "Плеер (WebView)", 1, 1, embedUrl = iframeUrl)) }
     }
 
     private suspend fun parseHtmlDetails(item: VodItem, allowCross: Boolean = true): VodDetails {
@@ -214,7 +224,7 @@ object VodProviders {
             val fx = extractFilmixStreams(item)
             if (fx.isNotEmpty()) return VodDetails(item, "", fx)
         }
-        val fetched = if (item.serviceId == "hdrezka") fetchWithMirrors(item.pageUrl, rezkaMirrors(item.baseUrlOrDef())) else NetClient.getText(item.pageUrl)?.let { item.pageUrl to it }
+        val fetched = if (item.serviceId == "hdrezka") fetchWithMirrors(item.pageUrl, rezkaMirrors(item.baseUrlOrDef())) else fetchSmart(item.pageUrl)?.let { item.pageUrl to it }
         if (fetched != null) {
             val (pUrl, html) = fetched; val doc = Jsoup.parse(html, pUrl)
             val desc = doc.selectFirst("div.b-post__description_text, div.full-text, div.description, p.desc")?.text()?.trim().orEmpty()
@@ -259,6 +269,7 @@ object VodProviders {
         when (service.id) {
             "anilibria" -> loadAnilibria(service.baseUrl, query)
             "kodik" -> loadShikimori(service.baseUrl, query)
+            "filmix" -> parseHtmlCatalog(service, "${service.baseUrl.trimEnd('/')}/search/$q")
             "hdrezka" -> parseHtmlCatalog(service, "${service.baseUrl.trimEnd('/')}/search/?do=search&subaction=search&q=$q")
             else -> parseHtmlCatalog(service, "${service.baseUrl.trimEnd('/')}/index.php?do=search&subaction=search&story=$q")
         }

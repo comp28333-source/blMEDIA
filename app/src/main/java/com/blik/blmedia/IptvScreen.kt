@@ -19,6 +19,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
 
 private val TvBg = Color(0xFF232528)
@@ -43,6 +47,15 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
     var showImport by remember { mutableStateOf(false) }
     var editCh by remember { mutableStateOf<IptvChannel?>(null) }
     var showExport by remember { mutableStateOf(false) }
+    var showManagePls by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri?.let {
+            val body = runCatching { ctx.contentResolver.openInputStream(it)?.bufferedReader()?.readText() }.getOrNull()
+            val fname = it.lastPathSegment?.substringAfterLast('/') ?: "Файл M3U"
+            if (!body.isNullOrBlank()) vm.importM3uText(fname, body) else vm.toastMsg.value = "Пустой файл"
+        }
+    }
     val curPl = playlists.firstOrNull { it.id == selPlId }
 
     Column(Modifier.fillMaxSize().background(TvBg)) {
@@ -57,10 +70,13 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
                     }
                     HorizontalDivider()
                     DropdownMenuItem(text = { Text("★ Включить встроенный blMEDIA ТВ") }, onClick = { vm.enableBuiltInPlaylist(); showPlMenu = false })
+                    DropdownMenuItem(text = { Text("📂 Загрузить M3U с устройства") }, onClick = { showPlMenu = false; filePicker.launch(arrayOf("*/*")) })
+                    DropdownMenuItem(text = { Text("⚙ Управление плейлистами") }, onClick = { showPlMenu = false; showManagePls = true })
                     DropdownMenuItem(text = { Text("Добавить / Вставить M3U") }, onClick = { showPlMenu = false; showImport = true })
                     DropdownMenuItem(text = { Text("Экспорт текущего M3U") }, onClick = { showPlMenu = false; showExport = true })
                 }
             }
+            IconButton(onClick = { showManagePls = true }) { Icon(Icons.Default.PlaylistPlay, null, tint = Color(0xFF00E5FF)) }
             IconButton(onClick = { showSearch = !showSearch }) { Icon(Icons.Default.Search, null, tint = Color.White) }
             IconButton(onClick = { vm.toggleIptvGrid() }) { Icon(if (gridMode) Icons.Default.ViewList else Icons.Default.GridView, null, tint = Color.White) }
             IconButton(onClick = { vm.toggleIptvCat() }) { Icon(Icons.Default.Category, null, tint = if (byCat) Color(0xFF00E5FF) else Color.White) }
@@ -124,6 +140,7 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
         { n, u, srv -> vm.importM3uUrl(n, u, srv); showImport = false })
     editCh?.let { ch -> EditChannelDialog(ch, { editCh = null }, { vm.saveChannel(it); editCh = null }, { vm.deleteChannel(ch.id); editCh = null }) }
     if (showExport) ExportM3uDialog(channels) { showExport = false }
+    if (showManagePls) ManagePlaylistsDialog(playlists, selPlId, vm, { filePicker.launch(arrayOf("*/*")) }, { showImport = true }, { showManagePls = false })
 }
 
 @Composable
@@ -199,4 +216,42 @@ fun ExportM3uDialog(channels: List<IptvChannel>, onDismiss: () -> Unit) {
         OutlinedTextField(txt, {}, readOnly = true, maxLines = 8)
     }, confirmButton = { Button(onClick = { clip.setText(AnnotatedString(txt)); onDismiss() }) { Text("Копировать") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } })
+}
+
+@Composable
+fun ManagePlaylistsDialog(pls: List<IptvPlaylist>, selId: Long, vm: MainViewModel, onPickFile: () -> Unit, onAddUrl: () -> Unit, onDismiss: () -> Unit) {
+    var editPl by remember { mutableStateOf<IptvPlaylist?>(null) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Управление плейлистами") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button(onClick = { onDismiss(); onPickFile() }, modifier = Modifier.weight(1f)) { Text("📂 С файла") }
+                Button(onClick = { onDismiss(); onAddUrl() }, modifier = Modifier.weight(1f)) { Text("🌐 URL/Текст") }
+            }
+            OutlinedButton(onClick = { vm.enableBuiltInPlaylist() }, modifier = Modifier.fillMaxWidth()) { Text("★ Включить встроенный blMEDIA ТВ") }
+            HorizontalDivider()
+            pls.forEach { p ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                    .background(if (p.id == selId) Color(0xFF1A3A52) else Color(0xFF1E2430))
+                    .clickable { vm.selectPlaylist(p.id); onDismiss() }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (p.isBuiltIn) "Встроенный" else p.url, color = Color.Gray, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                    if (p.isBuiltIn || p.url.startsWith("http", true)) IconButton(onClick = { vm.syncPlaylist(p) }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.Refresh, null, tint = Color(0xFF00E5FF)) }
+                    IconButton(onClick = { editPl = p }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.Edit, null, tint = Color.LightGray) }
+                    if (!p.isBuiltIn) IconButton(onClick = { vm.deletePlaylist(p.id) }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.Delete, null, tint = Color(0xFFFF5252)) }
+                }
+            }
+        }
+    }, confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } })
+    editPl?.let { p ->
+        var n by remember { mutableStateOf(p.name) }; var u by remember { mutableStateOf(p.url) }; var au by remember { mutableStateOf(p.autoUpdate) }
+        AlertDialog(onDismissRequest = { editPl = null }, title = { Text("Плейлист") }, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(n, { n = it }, label = { Text("Название") }, singleLine = true)
+                if (!p.isBuiltIn) OutlinedTextField(u, { u = it }, label = { Text("URL") }, singleLine = true)
+                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(au, { au = it }); Text("Автообновление") }
+            }
+        }, confirmButton = { Button(onClick = { vm.updatePlaylistMeta(p.copy(name = n, url = u, autoUpdate = au)); editPl = null }) { Text("Сохранить") } })
+    }
 }
