@@ -30,6 +30,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val activePlayer = MutableStateFlow<PlayerPlayRequest?>(null)
     val toastMsg = MutableStateFlow<String?>(null)
     val checkingChannels = MutableStateFlow(false)
+    val checkProgress = MutableStateFlow("")
+    private var checkJob: Job? = null
+    fun stopCheck() { checkJob?.cancel(); checkingChannels.value = false; checkProgress.value = "" }
     val myPlaylistUrls = MutableStateFlow<Set<String>>(emptySet())
     val catalogRows = MutableStateFlow<Map<String, List<VodItem>>>(emptyMap())
     val catalogList = MutableStateFlow<List<VodItem>>(emptyList())
@@ -281,29 +284,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun checkChannelsAvailability() {
-        if (checkingChannels.value) return
+        if (checkingChannels.value) { stopCheck(); return }
         checkingChannels.value = true
-        val list = channels.value
-        val done = java.util.concurrent.atomic.AtomicInteger(0)
-        viewModelScope.launch(Dispatchers.IO) {
-            val sem = kotlinx.coroutines.sync.Semaphore(16)
+        val list = channels.value; val done = java.util.concurrent.atomic.AtomicInteger(0); val rm = java.util.concurrent.atomic.AtomicInteger(0)
+        checkProgress.value = "0 / ${list.size}"
+        checkJob = viewModelScope.launch(Dispatchers.IO) {
+            val sem = kotlinx.coroutines.sync.Semaphore(20)
             coroutineScope {
-                list.map { ch ->
-                    async {
-                        sem.acquire()
-                        try {
-                            val st = IptvManager.checkStreamAlive(ch.streamUrl)
-                            if (st == ChannelStatus.OFFLINE) db.deleteChannel(ch.id) else db.updateChannelStatus(ch.id, st)
-                            val d = done.incrementAndGet(); if (d % 20 == 0) toastMsg.value = "Проверка: $d / ${list.size}"
-                        } finally { sem.release() }
-                    }
-                }.awaitAll()
+                list.map { ch -> async {
+                    sem.acquire()
+                    try {
+                        val st = IptvManager.checkStreamAlive(ch.streamUrl)
+                        if (st == ChannelStatus.OFFLINE) { db.deleteChannel(ch.id); rm.incrementAndGet() } else db.updateChannelStatus(ch.id, st)
+                        val d = done.incrementAndGet()
+                        if (d % 10 == 0 || d == list.size) { checkProgress.value = "$d / ${list.size} (удалено: ${rm.get()})"; channels.value = db.getChannels(selectedPlaylistId.value) }
+                    } finally { sem.release() }
+                } }.awaitAll()
             }
-            channels.value = db.getChannels(selectedPlaylistId.value)
-            checkingChannels.value = false
-            val left = db.getChannels(selectedPlaylistId.value); val del = list.size - left.size.coerceAtMost(list.size); channels.value = left; toastMsg.value = "Проверка: удалено нерабочих: $del"
+            channels.value = db.getChannels(selectedPlaylistId.value); checkingChannels.value = false; checkProgress.value = ""
+            toastMsg.value = "Проверка завершена: удалено ${rm.get()} нерабочих"
         }
     }
+
     fun playVod(item: VodItem, trans: VodTranslation, epIdx: Int) {
         val dq = defaultQuality.value
         val q = trans.episodes.map {

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.net.Uri
+import android.view.WindowManager
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -91,12 +92,16 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
             OrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             OrientationMode.AUTO -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
         }
+        view.keepScreenOn = true
         val win = act?.window
+        win?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (win != null) WindowCompat.getInsetsController(win, view).apply {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         onDispose {
+            view.keepScreenOn = false
+            win?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             act?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             if (win != null) WindowCompat.getInsetsController(win, view).show(WindowInsetsCompat.Type.systemBars())
         }
@@ -158,6 +163,7 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
         }
     }
     var showHud by remember { mutableStateOf(true) }
+    LaunchedEffect(showHud, isPlaying, locked) { if (showHud && isPlaying && !locked) { delay(2000L); showHud = false } }
     var locked by remember { mutableStateOf(false) }
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var gestureHud by remember { mutableStateOf<String?>(null) }
@@ -194,7 +200,7 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
         }
     }) {
         AndroidView(modifier = Modifier.fillMaxSize(), factory = {
-            PlayerView(it).apply { this.player = player; useController = false; this.resizeMode = resizeMode }
+            PlayerView(it).apply { keepScreenOn = true; this.player = player; useController = false; this.resizeMode = resizeMode }
         }, update = { it.resizeMode = resizeMode })
         if (isBuffering) Box(Modifier.align(Alignment.Center)) { BufferingAnimation("Буферизация...", bufPct) }
         gestureHud?.let {

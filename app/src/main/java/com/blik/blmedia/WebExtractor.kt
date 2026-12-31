@@ -10,6 +10,7 @@ import kotlin.coroutines.resume
 
 object WebExtractor {
     private val cookies = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun clearCookies() { cookies.clear(); CookieManager.getInstance().removeAllCookies(null) }
     fun getCookie(url: String): String = cookies[Regex("^https?://[^/]+").find(url)?.value.orEmpty()].orEmpty()
     @SuppressLint("SetJavaScriptEnabled")
     suspend fun fetchHtml(ctx: Context, url: String, timeoutMs: Long = 10_000L): String? = withTimeoutOrNull(timeoutMs) {

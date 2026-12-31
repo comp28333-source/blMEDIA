@@ -235,9 +235,26 @@ fun SettingsScreen(vm: MainViewModel) {
     val defQual by vm.defaultQuality.collectAsState()
     val srvUrl by vm.serverUrl.collectAsState()
     var editService by remember { mutableStateOf<VodService?>(null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var cacheMb by remember { mutableStateOf((ctx.cacheDir.walkTopDown().sumOf { it.length() } / 1048576.0)) }
     var serverText by remember(srvUrl) { mutableStateOf(srvUrl.ifBlank { "https://blik.lol/iptv.m3u" }) }
 
     LazyColumn(Modifier.fillMaxSize().background(Color(0xFF0D1118))) {
+                item {
+            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("КЭШ ПРИЛОЖЕНИЯ", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                    Text("%.1f МБ".format(cacheMb), color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                }
+                Button(onClick = {
+                    ctx.cacheDir.deleteRecursively(); ctx.codeCacheDir.deleteRecursively()
+                    runCatching { android.webkit.WebView(ctx).clearCache(true) }
+                    WebExtractor.clearCookies(); cacheMb = 0.0
+                    android.widget.Toast.makeText(ctx, "Кэш очищен", android.widget.Toast.LENGTH_SHORT).show()
+                }) { Text("Очистить кэш") }
+            }
+            HorizontalDivider()
+        }
         item { Text("КАЧЕСТВО ПО УМОЛЧАНИЮ", color = Color.White, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(14.dp)) }
         item { Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("360p", "480p", "720p", "1080p").forEach { q -> FilterChip(selected = defQual == q, onClick = { vm.setDefaultQuality(q) }, label = { Text(q) }) } } }
         item { Text("ОРИЕНТАЦИЯ ПРИЛОЖЕНИЯ ПО УМОЛЧАНИЮ", color = Color.White, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(14.dp)) }

@@ -42,6 +42,8 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
     val savedCat by vm.iptvSelectedCat.collectAsState()
     val lastChId by vm.lastChannelId.collectAsState()
     val checking by vm.checkingChannels.collectAsState()
+    val checkProg by vm.checkProgress.collectAsState()
+    var showMore by remember { mutableStateOf(false) }
     val srvUrl by vm.serverUrl.collectAsState()
     var search by remember { mutableStateOf("") }
     var showSearch by remember { mutableStateOf(false) }
@@ -86,23 +88,29 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
                     DropdownMenuItem(text = { Text("Экспорт текущего M3U") }, onClick = { showPlMenu = false; showExport = true })
                 }
             }
-            IconButton(onClick = { showManagePls = true }) { Icon(Icons.Default.PlaylistPlay, null, tint = Color(0xFF00E5FF)) }
             IconButton(onClick = { showSearch = !showSearch }) { Icon(Icons.Default.Search, null, tint = Color.White) }
-            IconButton(onClick = { vm.cycleIptvCardSize() }) { Icon(Icons.Default.PhotoSizeSelectLarge, null, tint = Color.White) }
-            IconButton(onClick = { vm.toggleIptvGrid() }) { Icon(if (gridMode) Icons.Default.ViewList else Icons.Default.GridView, null, tint = Color.White) }
-            IconButton(onClick = { vm.toggleIptvCat() }) { Icon(Icons.Default.Category, null, tint = if (byCat) Color(0xFF00E5FF) else Color.White) }
             IconButton(onClick = { vm.checkChannelsAvailability() }) {
-                if (checking) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                else Icon(Icons.Default.Verified, null, tint = Color.White)
+                if (checking) CircularProgressIndicator(Modifier.size(20.dp), color = Color(0xFF00E5FF), strokeWidth = 2.dp)
+                else Icon(Icons.Default.FactCheck, null, tint = Color(0xFF00E5FF))
             }
-            IconButton(onClick = {
-                if (curPl?.isBuiltIn == true) vm.syncBuiltIn(curPl.id)
-                else if (curPl?.isServerSource == true) vm.syncServerPlaylist(curPl.url)
-                else showImport = true
-            }) { Icon(Icons.Default.Refresh, null, tint = Color.White) }
-            IconButton(onClick = { editCh = IptvChannel(0, selPlId, "", "Общие", "", "") }) { Icon(Icons.Default.Add, null, tint = Color.White) }
+            Box {
+                IconButton(onClick = { showMore = true }) { Icon(Icons.Default.MoreVert, null, tint = Color.White) }
+                DropdownMenu(expanded = showMore, onDismissRequest = { showMore = false }) {
+                    DropdownMenuItem(text = { Text("Проверить и удалить мёртвые") }, onClick = { showMore = false; vm.checkChannelsAvailability() })
+                    DropdownMenuItem(text = { Text("Размер карточек") }, onClick = { showMore = false; vm.cycleIptvCardSize() })
+                    DropdownMenuItem(text = { Text(if (gridMode) "Вид: Список" else "Вид: Сетка") }, onClick = { showMore = false; vm.toggleIptvGrid() })
+                    DropdownMenuItem(text = { Text(if (byCat) "Отключить категории" else "По категориям") }, onClick = { showMore = false; vm.toggleIptvCat() })
+                    DropdownMenuItem(text = { Text("Обновить плейлист") }, onClick = { showMore = false; curPl?.let { if (it.isBuiltIn) vm.syncBuiltIn(it.id) else vm.syncPlaylist(it) } })
+                    DropdownMenuItem(text = { Text("Управление плейлистами") }, onClick = { showMore = false; showManagePls = true })
+                    DropdownMenuItem(text = { Text("+ Добавить канал") }, onClick = { showMore = false; editCh = IptvChannel(0, selPlId, "", "Общие", "", "") })
+                }
+            }
         }
-        if (showSearch) OutlinedTextField(search, { search = it }, placeholder = { Text("Поиск канала...") },
+        if (checkProg.isNotBlank()) Row(Modifier.fillMaxWidth().background(Color(0xFF0F3B5F)).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Проверка: $checkProg", color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { vm.stopCheck() }) { Text("Стоп", color = Color(0xFFFF8A80)) }
+        }
+                if (showSearch) OutlinedTextField(search, { search = it }, placeholder = { Text("Поиск канала...") },
             singleLine = true, modifier = Modifier.fillMaxWidth().padding(8.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White))
         channels.firstOrNull { it.id == lastChId }?.let { lastCh ->
