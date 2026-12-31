@@ -50,7 +50,7 @@ object IptvManager {
             Regex("мульт|дет|kids|піксель|нікелодеон|карусель|плюсплюс|малятко|disney").containsMatchIn(n) -> "Мультфильмы 🧸"
             Regex("кино|фильм|фільм|cinema|tv1000|vip|комед|боевик|сериал|movie|иллюз|дом кино").containsMatchIn(n) -> "Фильмовые 🎬"
             Regex("развлек|юмор|тнт|стс|новый|тет|к1|к2|квартал|шоу|comedy|перец|пятниц").containsMatchIn(n) -> "Развлекательные ⭐"
-            Regex("муз|music|mtv|ru\.tv|муз-тв|bridge|релакс|relax|chill|природ").containsMatchIn(n) -> "Музыка и Релакс 🎵"
+            Regex("муз|music|mtv|ru[.]tv|муз-тв|bridge|релакс|relax|chill|природ").containsMatchIn(n) -> "Музыка и Релакс 🎵"
             else -> baseCat
         }
     }

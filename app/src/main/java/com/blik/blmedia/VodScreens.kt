@@ -59,10 +59,10 @@ fun HomeGridScreen(services: List<VodService>, onOpenService: (VodService) -> Un
     val pinned = services.filter { it.enabled && it.pinnedOnHome }
     LazyVerticalGrid(columns = GridCells.Adaptive(150.dp), contentPadding = PaddingValues(10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize().background(Color(0xFF0D1118))) {
-        item { HomeTile(Icons.Default.LiveTv, "IPTV ТВ", "Каналы и M3U", Color(0xFF1565C0), onOpenIptv) }
         item { HomeTile(Icons.Default.Settings, "НАСТРОЙКИ", "", BlTile, onOpenSettings) }
         item { HomeTile(Icons.Default.History, "ИСТОРИЯ", "", BlTile, onOpenHist) }
         item { HomeTile(Icons.Default.Bookmarks, "ИЗБРАННОЕ", "", BlTile, onOpenFav) }
+        item { HomeTile(Icons.Default.LiveTv, "IPTV ТВ", "Каналы и M3U", Color(0xFF1565C0), onOpenIptv) }
         items(pinned, key = { it.id }) { s ->
             HomeTile(Icons.Default.ViewModule, s.name, "Обзор (${s.langTag})", BlTile) { onOpenService(s) }
         }

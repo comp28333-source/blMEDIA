@@ -90,12 +90,12 @@ fun BlMediaAppRoot(vm: MainViewModel) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 NavigationDrawerItem(label = { Text("ОБЗОР") }, selected = screen == AppScreen.HOME,
                     icon = { Icon(Icons.Default.GridView, null) }, onClick = { screen = AppScreen.HOME; scope.launch { drawerState.close() } })
-                NavigationDrawerItem(label = { Text("IPTV ТВ") }, selected = screen == AppScreen.IPTV,
-                    icon = { Icon(Icons.Default.LiveTv, null) }, onClick = { screen = AppScreen.IPTV; scope.launch { drawerState.close() } })
                 NavigationDrawerItem(label = { Text("ИЗБРАННОЕ") }, selected = screen == AppScreen.FAVORITES,
                     icon = { Icon(Icons.Default.Bookmarks, null) }, onClick = { screen = AppScreen.FAVORITES; scope.launch { drawerState.close() } })
                 NavigationDrawerItem(label = { Text("ИСТОРИЯ") }, selected = screen == AppScreen.HISTORY,
                     icon = { Icon(Icons.Default.History, null) }, onClick = { screen = AppScreen.HISTORY; scope.launch { drawerState.close() } })
+                NavigationDrawerItem(label = { Text("IPTV ТВ") }, selected = screen == AppScreen.IPTV,
+                    icon = { Icon(Icons.Default.LiveTv, null) }, onClick = { screen = AppScreen.IPTV; scope.launch { drawerState.close() } })
                 HorizontalDivider()
                 Text("ВИДЕОСЕРВИСЫ", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.padding(14.dp, 8.dp))
                 services.filter { it.enabled }.forEach { s ->
