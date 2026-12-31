@@ -109,12 +109,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         catalogLoading.value = true; catalogRows.value = emptyMap()
         viewModelScope.launch {
             val cats = VodProviders.categoriesFor(service.id).map { it.id }
-            val res = coroutineScope {
+            val res = if (service.id == "alloha") {
+                cats.associateWith { cid -> delay(250L); VodProviders.loadCatalog(service, cid).take(14) }.filterValues { it.isNotEmpty() }
+            } else coroutineScope {
                 cats.map { cid -> async { cid to VodProviders.loadCatalog(service, cid).take(14) } }.awaitAll()
                     .filter { it.second.isNotEmpty() }.toMap()
             }
-            catalogRows.value = res
-            catalogLoading.value = false
+            catalogRows.value = res; catalogLoading.value = false
         }
     }
 
@@ -158,6 +159,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleServiceEnabled(id: String) = saveServices(services.value.map { if (it.id == id) it.copy(enabled = !it.enabled) else it })
+    
+    fun moveHomeService(id: String, delta: Int) {
+        val list = services.value.toMutableList()
+        val pinned = list.filter { it.enabled && it.pinnedOnHome }
+        val pIdx = pinned.indexOfFirst { it.id == id }
+        val target = pinned.getOrNull(pIdx + delta) ?: return
+        val i1 = list.indexOfFirst { it.id == id }; val i2 = list.indexOfFirst { it.id == target.id }
+        if (i1 >= 0 && i2 >= 0) { val tmp = list[i1]; list[i1] = list[i2]; list[i2] = tmp; saveServices(list) }
+    }
+
     fun toggleServicePinned(id: String) = saveServices(services.value.map { if (it.id == id) it.copy(pinnedOnHome = !it.pinnedOnHome) else it })
     fun updateServiceUrl(id: String, url: String) = saveServices(services.value.map { if (it.id == id) it.copy(baseUrl = url.trim()) else it })
     fun resetServices() = saveServices(VodProviders.defaultServices)

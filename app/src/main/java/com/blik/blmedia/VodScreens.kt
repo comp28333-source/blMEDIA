@@ -1,6 +1,7 @@
 package com.blik.blmedia
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
@@ -10,6 +11,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,18 +58,40 @@ fun HomeTile(icon: ImageVector, title: String, subtitle: String = "", bg: Color 
 }
 
 @Composable
-fun HomeGridScreen(services: List<VodService>, onOpenService: (VodService) -> Unit, onOpenIptv: () -> Unit,
-                   onOpenFav: () -> Unit, onOpenHist: () -> Unit, onOpenSettings: () -> Unit) {
+fun HomeGridScreen(services: List<VodService>, onMoveService: (String, Int) -> Unit, onUnpinService: (String) -> Unit, onAddClick: () -> Unit,
+                   onOpenService: (VodService) -> Unit, onOpenIptv: () -> Unit, onOpenFav: () -> Unit, onOpenHist: () -> Unit, onOpenSettings: () -> Unit) {
     val pinned = services.filter { it.enabled && it.pinnedOnHome }
-    LazyVerticalGrid(columns = GridCells.Adaptive(150.dp), contentPadding = PaddingValues(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize().background(Color(0xFF0D1118))) {
-        item { HomeTile(Icons.Default.Settings, "НАСТРОЙКИ", "", BlTile, null, onOpenSettings) }
-        item { HomeTile(Icons.Default.History, "ИСТОРИЯ", "", BlTile, null, onOpenHist) }
-        item { HomeTile(Icons.Default.Bookmarks, "ИЗБРАННОЕ", "", BlTile, null, onOpenFav) }
-        item { HomeTile(Icons.Default.LiveTv, "IPTV ТВ", "Каналы и M3U", Color(0xFF1565C0), R.drawable.tile_iptv, onOpenIptv) }
-        items(pinned, key = { it.id }) { s ->
-            val res = when (s.id) { "filmix" -> R.drawable.tile_filmix; "hdrezka" -> R.drawable.tile_hdrezka; else -> null }
-            HomeTile(Icons.Default.ViewModule, s.name, "Обзор (${s.langTag})", BlTile, res) { onOpenService(s) }
+    var editMode by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().background(Color(0xFF0D1118))) {
+        if (editMode) Row(Modifier.fillMaxWidth().background(Color(0xFF1A2639)).padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Правка плиток: двигайте или удаляйте", color = Color(0xFF00E5FF), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = onAddClick) { Text("+ Добавить") }
+            TextButton(onClick = { editMode = false }) { Text("Готово") }
+        }
+        LazyVerticalGrid(columns = GridCells.Adaptive(150.dp), contentPadding = PaddingValues(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+            item { HomeTile(Icons.Default.Settings, "НАСТРОЙКИ", "", BlTile, null, onOpenSettings) }
+            item { HomeTile(Icons.Default.History, "ИСТОРИЯ", "", BlTile, null, onOpenHist) }
+            item { HomeTile(Icons.Default.Bookmarks, "ИЗБРАННОЕ", "", BlTile, null, onOpenFav) }
+            item { HomeTile(Icons.Default.LiveTv, "IPTV ТВ", "Каналы и M3U", Color(0xFF1565C0), R.drawable.tile_iptv, onOpenIptv) }
+            items(pinned, key = { it.id }) { s ->
+                val res = when (s.id) { "filmix" -> R.drawable.tile_filmix; "hdrezka" -> R.drawable.tile_hdrezka; else -> null }
+                var dx by remember { mutableFloatStateOf(0f) }
+                Box(Modifier.pointerInput(s.id, pinned.size) {
+                    detectDragGesturesAfterLongPress(onDragStart = { editMode = true; dx = 0f }, onDragEnd = { dx = 0f }) { ch, drag ->
+                        ch.consume(); dx += drag.x
+                        if (dx > 130f) { onMoveService(s.id, 1); dx = 0f } else if (dx < -130f) { onMoveService(s.id, -1); dx = 0f }
+                    }
+                }) {
+                    HomeTile(Icons.Default.ViewModule, s.name, "Обзор (${s.langTag})", BlTile, res) { if (!editMode) onOpenService(s) }
+                    if (editMode) Row(Modifier.align(Alignment.TopEnd).padding(4.dp).background(Color(0xBB000000), RoundedCornerShape(8.dp)), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { onMoveService(s.id, -1) }, modifier = Modifier.size(26.dp)) { Icon(Icons.Default.ArrowBack, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
+                        IconButton(onClick = { onMoveService(s.id, 1) }, modifier = Modifier.size(26.dp)) { Icon(Icons.Default.ArrowForward, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
+                        IconButton(onClick = { onUnpinService(s.id) }, modifier = Modifier.size(26.dp)) { Icon(Icons.Default.Close, null, tint = Color(0xFFFF5252), modifier = Modifier.size(16.dp)) }
+                    }
+                }
+            }
+            item { HomeTile(Icons.Default.AddCircleOutline, "ДОБАВИТЬ", "Сервис на экран", Color(0xFF132238), null, onAddClick) }
         }
     }
 }
@@ -80,11 +104,12 @@ fun CatalogServiceScreen(service: VodService, vm: MainViewModel, onOpenItem: (Vo
     var selectedCat by remember(service.id) { mutableStateOf<VodCategory?>(null) }
     val cats = remember(service.id) { VodProviders.categoriesFor(service.id) }
 
-    LaunchedEffect(service.id) { selectedCat = null; vm.openServiceHome(service) }
+    val singleCat = cats.size == 1
+    LaunchedEffect(service.id) { if (singleCat) { selectedCat = cats.first(); vm.openCategoryGrid(service, cats.first().id) } else { selectedCat = null; vm.openServiceHome(service) } }
 
     Column(Modifier.fillMaxSize().background(Color(0xFF0D1118))) {
-        Text("Категории • ${service.name}", style = MaterialTheme.typography.labelLarge, color = Color(0xFF7FD8FF), modifier = Modifier.padding(10.dp))
-        LazyRow(contentPadding = PaddingValues(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!singleCat) Text("Категории • ${service.name}", style = MaterialTheme.typography.labelLarge, color = Color(0xFF7FD8FF), modifier = Modifier.padding(10.dp))
+        if (!singleCat) LazyRow(contentPadding = PaddingValues(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(cats, key = { it.id }) { c ->
                 Box(Modifier.size(104.dp, 92.dp).clip(RoundedCornerShape(4.dp)).background(Color(c.colorHex))
                     .clickable { selectedCat = c; vm.openCategoryGrid(service, c.id) }.padding(8.dp), contentAlignment = Alignment.BottomCenter) {
@@ -100,7 +125,7 @@ fun CatalogServiceScreen(service: VodService, vm: MainViewModel, onOpenItem: (Vo
         else if (selectedCat != null) {
             Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${service.name} / ${selectedCat!!.title}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = { selectedCat = null }) { Text("Назад к обзору") }
+                if (!singleCat) TextButton(onClick = { selectedCat = null }) { Text("Назад к обзору") }
             }
             LazyVerticalGrid(columns = GridCells.Adaptive(130.dp), contentPadding = PaddingValues(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -117,7 +142,7 @@ fun CatalogServiceScreen(service: VodService, vm: MainViewModel, onOpenItem: (Vo
                             Text("ОТКРЫТЬ", style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    LazyRow(contentPadding = PaddingValues(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!singleCat) LazyRow(contentPadding = PaddingValues(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(items) { it -> VodPosterCard(it) { onOpenItem(it) } }
                     }
                 }

@@ -140,7 +140,7 @@ fun BlMediaAppRoot(vm: MainViewModel) {
         }) { pad ->
             Box(Modifier.fillMaxSize().padding(pad)) {
                 when (screen) {
-                    AppScreen.HOME -> HomeGridScreen(services, { activeService = it; screen = AppScreen.CATALOG }, { screen = AppScreen.IPTV },
+                    AppScreen.HOME -> HomeGridScreen(services, { id, d -> vm.moveHomeService(id, d) }, { vm.toggleServicePinned(it) }, { showAddDlg = true }, { activeService = it; screen = AppScreen.CATALOG }, { screen = AppScreen.IPTV },
                         { screen = AppScreen.FAVORITES }, { screen = AppScreen.HISTORY }, { screen = AppScreen.SETTINGS })
                     AppScreen.CATALOG -> CatalogServiceScreen(activeService, vm) { prevScreen = AppScreen.CATALOG; vm.openDetails(it); screen = AppScreen.DETAILS }
                     AppScreen.DETAILS -> DetailsScreen(vm) { screen = prevScreen }

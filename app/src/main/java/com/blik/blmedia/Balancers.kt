@@ -5,7 +5,7 @@ import java.net.URLEncoder
 
 object Balancers {
     private val json = VodProviders.json
-    private val filmixApis = listOf("http://filmixapp.cyou/api/v2", "https://filmixapp.vip/api/v2", "http://filmixapp.me/api/v2")
+    private val filmixApis = listOf("http://filmixapp.cyou/api/v2")
     private const val DEV = "user_dev_apk=2.0.9&user_dev_id=blmedia9921&user_dev_name=Android&user_dev_os=14&user_dev_vendor=Google"
     private var filmixToken = ""
     private val streamRe = Regex("""https?://[^\s"'<>\\]+?\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?""")
@@ -97,7 +97,7 @@ object Balancers {
                 if (eps.isNotEmpty()) out += VodTranslation("$trName (S$sNum)", eps)
             }
         }
-        val bal = if (out.isEmpty()) allohaPlayers(kpId, imdbId, item.title) else emptyList()
+        val bal = allohaPlayers(kpId, imdbId, item.title)
         VodDetails(item, desc, out + bal)
     }.getOrNull()
 

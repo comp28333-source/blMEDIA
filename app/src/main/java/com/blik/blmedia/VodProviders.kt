@@ -24,7 +24,7 @@ object VodProviders {
         VodService("uakino", "UAKINO(UA)", "https://uakino.me", "UA", true, true, 4, "Фільми українською"),
         VodService("anilibria", "ANILIBRIA", "https://aniliberty.top", "RU", true, true, 5, "Аниме (AniLiberty)"),
         VodService("kodik", "KODIK (Аниме/Дорамы)", "https://shikimori.one", "RU", true, false, 6, "Аниме и онгоинги"),
-        VodService("hdrezka", "HDREZKA", "https://hdrezka.ag", "RU/UA", false, false, 7, "Требует прохождения Anubis")
+        VodService("hdrezka", "HDREZKA", "https://hdrezka.ag", "RU/UA", true, true, 7, "Фильмы, сериалы, аниме, дорамы")
     )
 
     fun categoriesFor(serviceId: String): List<VodCategory> = when (serviceId) {
@@ -202,18 +202,18 @@ object VodProviders {
                     val sNum = el.attr("data-season_id").toIntOrNull() ?: 1
                     val eNum = el.attr("data-episode_id").toIntOrNull() ?: 1
                     async {
-                        val r = NetClient.postForm("$base/ajax/get_cdn_series/?t=${System.currentTimeMillis()}",
-                            mapOf("id" to id, "translator_id" to tid, "season" to "$sNum", "episode" to "$eNum", "action" to "get_stream"),
-                            mapOf("Referer" to pageUrl, "X-Requested-With" to "XMLHttpRequest"))
+                        val body = "id=$id&translator_id=$tid&season=$sNum&episode=$eNum&action=get_stream"
+                        val uAj = "$base/ajax/get_cdn_series/?t=${System.currentTimeMillis()}"
+                        val r = NetClient.postForm(uAj, mapOf("id" to id, "translator_id" to tid, "season" to "$sNum", "episode" to "$eNum", "action" to "get_stream"), mapOf("Referer" to pageUrl, "X-Requested-With" to "XMLHttpRequest"))?.takeIf { it.contains("url") } ?: appCtx?.let { WebExtractor.postInWebView(it, pageUrl, uAj, body) }
                         val u = r?.let { runCatching { json.parseToJsonElement(it).jsonObject["url"]?.jsonPrimitive?.contentOrNull }.getOrNull() }.orEmpty()
                         decodeRezka(u).lastOrNull()?.copy(id = "s${sNum}e${eNum}", title = "Сезон $sNum • Серия $eNum", season = sNum, episode = eNum)
                     }
                 }.awaitAll().filterNotNull()
                 if (eps.isNotEmpty()) VodTranslation(tname, eps) else null
             } else {
-                val r = NetClient.postForm("$base/ajax/get_cdn_series/?t=${System.currentTimeMillis()}",
-                    mapOf("id" to id, "translator_id" to tid, "action" to "get_movie"),
-                    mapOf("Referer" to pageUrl, "X-Requested-With" to "XMLHttpRequest")) ?: return@mapNotNull null
+                val body = "id=$id&translator_id=$tid&action=get_movie"
+                val uAj = "$base/ajax/get_cdn_series/?t=${System.currentTimeMillis()}"
+                val r = NetClient.postForm(uAj, mapOf("id" to id, "translator_id" to tid, "action" to "get_movie"), mapOf("Referer" to pageUrl, "X-Requested-With" to "XMLHttpRequest"))?.takeIf { it.contains("url") } ?: appCtx?.let { WebExtractor.postInWebView(it, pageUrl, uAj, body) } ?: return@mapNotNull null
                 val u = runCatching { json.parseToJsonElement(r).jsonObject["url"]?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty()
                 val eps = decodeRezka(u); if (eps.isNotEmpty()) VodTranslation(tname, eps) else null
             }
@@ -302,7 +302,9 @@ object VodProviders {
             VodDetails(item, "", Balancers.allohaPlayers(ps.getOrNull(1).orEmpty(), ps.getOrNull(2).orEmpty(), item.title))
         } else if (item.pageUrl.startsWith("filmix_api:")) {
             val d = Balancers.filmixDetails(item)
-            if (d != null && d.translations.isNotEmpty()) d
+            val cross = parseHtmlDetails(item, allowCross = true)
+            val merged = (d?.translations.orEmpty() + cross.translations).distinctBy { it.name }
+            if (merged.isNotEmpty()) VodDetails(item, d?.description.orEmpty().ifBlank { cross.description }, merged)
             else {
                 val cross = parseHtmlDetails(item, allowCross = true)
                 if (cross.translations.isNotEmpty()) cross
