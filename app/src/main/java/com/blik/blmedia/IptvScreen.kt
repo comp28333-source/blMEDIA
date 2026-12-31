@@ -50,11 +50,11 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
     var showExport by remember { mutableStateOf(false) }
     var showManagePls by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        uri?.let {
-            val body = runCatching { ctx.contentResolver.openInputStream(it)?.bufferedReader()?.readText() }.getOrNull()
-            val fname = it.lastPathSegment?.substringAfterLast('/') ?: "Файл M3U"
-            if (!body.isNullOrBlank()) vm.importM3uText(fname, body) else vm.toastMsg.value = "Пустой файл"
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        uris.forEach { uri ->
+            val body = runCatching { ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.readText() }.getOrNull()
+            val fname = uri.lastPathSegment?.substringAfterLast('/') ?: "Файл M3U"
+            if (!body.isNullOrBlank()) vm.importM3uText(fname, body)
         }
     }
     val curPl = playlists.firstOrNull { it.id == selPlId }
@@ -63,7 +63,7 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
         Row(Modifier.fillMaxWidth().background(BlBlue).padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBackHome) { Icon(Icons.Default.ArrowBack, null, tint = Color.White) }
             Box(Modifier.weight(1f).clickable { showPlMenu = true }) {
-                Text(curPl?.name ?: "IPTV", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(curPl?.name ?: "IPTV", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false)); Icon(Icons.Default.ArrowDropDown, null, tint = Color(0xFF00E5FF)) }
                 DropdownMenu(expanded = showPlMenu, onDismissRequest = { showPlMenu = false }) {
                     playlists.forEach { p ->
                         DropdownMenuItem(text = { Text(p.name) }, onClick = { vm.selectPlaylist(p.id); showPlMenu = false },

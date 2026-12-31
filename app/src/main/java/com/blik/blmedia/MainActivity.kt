@@ -80,7 +80,7 @@ fun BlMediaAppRoot(vm: MainViewModel) {
         else if (screen == AppScreen.DETAILS) screen = prevScreen
         else screen = AppScreen.HOME
     }
-    if (playerReq != null) { VideoPlayerScreen(playerReq!!, vm) { vm.closePlayer() }; return }
+    Box(Modifier.fillMaxSize()) {
     ModalNavigationDrawer(drawerState = drawerState, drawerContent = {
         ModalDrawerSheet(modifier = Modifier.width(280.dp)) {
             Column(Modifier.fillMaxWidth().background(BlBlue).padding(18.dp)) {
@@ -188,4 +188,6 @@ fun BlMediaAppRoot(vm: MainViewModel) {
             }
         }
     }, confirmButton = { TextButton(onClick = { showAddDlg = false }) { Text("Закрыть") } })
+    playerReq?.let { VideoPlayerScreen(it, vm) { vm.closePlayer() } }
+    }
 }

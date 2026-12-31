@@ -41,7 +41,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val saved = db.getSetting("vod_services")
-                if (saved.isNotBlank()) services.value = json.decodeFromString(saved)
+                if (saved.isNotBlank()) {
+                    val oldMap = json.decodeFromString<List<VodService>>(saved).associateBy { it.id }
+                    services.value = VodProviders.defaultServices.map { def ->
+                        oldMap[def.id]?.let { o -> def.copy(enabled = o.enabled, pinnedOnHome = o.pinnedOnHome) } ?: def
+                    }
+                }
             }
             val orient = db.getSetting("orientation", "LANDSCAPE")
             defaultQuality.value = db.getSetting("default_quality", "480p")
@@ -103,7 +108,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openServiceHome(service: VodService) {
         catalogLoading.value = true; catalogRows.value = emptyMap()
         viewModelScope.launch {
-            val cats = listOf("all", "films", "series", "cartoons", "anime", "doramy")
+            val cats = VodProviders.categoriesFor(service.id).map { it.id }
             val res = coroutineScope {
                 cats.map { cid -> async { cid to VodProviders.loadCatalog(service, cid).take(14) } }.awaitAll()
                     .filter { it.second.isNotEmpty() }.toMap()

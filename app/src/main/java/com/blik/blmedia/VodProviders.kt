@@ -18,30 +18,37 @@ object VodProviders {
     private val yearRe = Regex("""\b(19\d{2}|20[0-3]\d)\b""")
 
     val defaultServices = listOf(
-        VodService("alloha", "ALLOHA", "https://api.alloha.tv", "RU/UA", true, true, 0, "Быстрый каталог фильмов, сериалов и аниме"),
-        VodService("filmix", "FILMIX", "https://filmix.my", "RU", true, true, 1, "Фильмы, сериалы, 4K"),
-        VodService("hdrezka", "HDREZKA", "https://hdrezka.ag", "RU/UA", true, true, 2, "Фильмы, сериалы, аниме, дорамы"),
-        VodService("eneyida", "ENEYIDA(UA)", "https://eneyida.tv", "UA", true, true, 3, "Український каталог фільмів та аніме"),
-        VodService("uakino", "UAKINO(UA)", "https://uakino.me", "UA", true, false, 4, "Фільми, серіали, дорами українською"),
-        VodService("anilibria", "ANILIBRIA", "https://aniliberty.top", "RU", true, true, 5, "Аниме в озвучке AniLibria (прямой HLS)"),
-        VodService("doramy", "DORAMACLUB", "https://doramy.club", "RU", true, false, 6, "Дорамы Кореи, Китая, Японии"),
-        VodService("kodik", "KODIK (Аниме/Дорамы)", "https://shikimori.one", "RU", true, false, 7, "Каталог аниме и дорам"),
-        VodService("seasonvar", "SEASONVAR", "http://seasonvar.ru", "RU", true, false, 8, "Русские и зарубежные сериалы"),
-        VodService("kinodb", "KINODB", "https://kinogo.inc", "RU", true, false, 9, "Новинки кино и сериалов"),
-        VodService("zetflix", "ZETFLIX", "https://zetflix.online", "RU", true, false, 10, "Фильмы и сериалы онлайн"),
-        VodService("zona", "ZONA.MOBI", "https://w140.zona.plus", "RU", true, false, 11, "Большой архив фильмов и сериалов")
+        VodService("alloha", "ALLOHA", "https://api.alloha.tv", "RU/UA", true, true, 1, "Фильмы, сериалы, аниме, дорамы"),
+        VodService("filmix", "FILMIX", "https://filmix.my", "RU", true, true, 2, "Каталог Filmix + Alloha"),
+        VodService("eneyida", "ENEYIDA(UA)", "https://eneyida.tv", "UA", true, true, 3, "Фільми, серіали, мультфільми, аніме"),
+        VodService("uakino", "UAKINO(UA)", "https://uakino.me", "UA", true, true, 4, "Фільми українською"),
+        VodService("anilibria", "ANILIBRIA", "https://aniliberty.top", "RU", true, true, 5, "Аниме (AniLiberty)"),
+        VodService("kodik", "KODIK (Аниме/Дорамы)", "https://shikimori.one", "RU", true, false, 6, "Аниме и онгоинги"),
+        VodService("hdrezka", "HDREZKA", "https://hdrezka.ag", "RU/UA", false, false, 7, "Требует прохождения Anubis")
     )
 
-    fun categoriesFor(serviceId: String): List<VodCategory> = listOf(
-        VodCategory("all", "Полный список", "", 0xFF546E7A),
-        VodCategory("films", "Фильмы", "films", 0xFF0D5AA7),
-        VodCategory("series", "Сериалы", "series", 0xFF5E35B1),
-        VodCategory("cartoons", "Мультфильмы", "cartoons", 0xFF00897B),
-        VodCategory("anime", "Аниме", "anime", 0xFFD81B60),
-        VodCategory("doramy", "Дорамы", "doramy", 0xFF8E24AA),
-        VodCategory("4k", "Ultra HD 4K", "4k", 0xFF00695C),
-        VodCategory("tv", "ТВ шоу", "tv", 0xFF6D4C41)
-    )
+    fun categoriesFor(serviceId: String): List<VodCategory> = when (serviceId) {
+        "anilibria" -> listOf(VodCategory("all", "Полный список", "", 0xFF546E7A))
+        "uakino" -> listOf(VodCategory("films", "Фильмы", "films", 0xFF0D5AA7))
+        "kodik" -> listOf(
+            VodCategory("all", "Популярное", "", 0xFF546E7A),
+            VodCategory("films", "Фильмы", "movie", 0xFF0D5AA7),
+            VodCategory("series", "Сериалы (TV)", "tv", 0xFF5E35B1),
+            VodCategory("anime", "Онгоинги", "ongoing", 0xFFD81B60)
+        )
+        "alloha" -> listOf(
+            VodCategory("films", "Фильмы", "movie", 0xFF0D5AA7),
+            VodCategory("series", "Сериалы", "serial", 0xFF5E35B1),
+            VodCategory("anime", "Аниме", "anime", 0xFFD81B60)
+        )
+        else -> listOf(
+            VodCategory("all", "Полный список", "", 0xFF546E7A),
+            VodCategory("films", "Фильмы", "films", 0xFF0D5AA7),
+            VodCategory("series", "Сериалы", "series", 0xFF5E35B1),
+            VodCategory("cartoons", "Мультфильмы", "cartoons", 0xFF00897B),
+            VodCategory("anime", "Аниме", "anime", 0xFFD81B60)
+        )
+    }
 
     private fun categoryPath(service: VodService, catId: String): String {
         val b = service.baseUrl.trimEnd('/')
@@ -85,8 +92,9 @@ object VodProviders {
         }
     }.getOrDefault(emptyList())
 
-    private fun loadShikimori(base: String, query: String?): List<VodItem> {
-        val q = if (query.isNullOrBlank()) "$base/api/animes?limit=24&order=popularity"
+    private fun loadShikimori(base: String, query: String?, catId: String = "all"): List<VodItem> {
+        val flt = when (catId) { "films" -> "&kind=movie"; "series" -> "&kind=tv"; "anime" -> "&status=ongoing"; else -> "" }
+        val q = if (query.isNullOrBlank()) "$base/api/animes?limit=24&order=popularity$flt"
         else "$base/api/animes?limit=24&search=${URLEncoder.encode(query, "UTF-8")}"
         val txt = NetClient.getText(q) ?: return emptyList()
         val arr = runCatching { json.parseToJsonElement(txt).jsonArray }.getOrNull() ?: return emptyList()
@@ -230,6 +238,14 @@ object VodProviders {
             val desc = doc.selectFirst("div.b-post__description_text, div.full-text, div.description, p.desc")?.text()?.trim().orEmpty()
             val rz = if (item.serviceId == "hdrezka") extractRezkaStreams(item, html, pUrl) else emptyList()
             if (rz.isNotEmpty()) return VodDetails(item, desc, rz)
+                        if (item.serviceId == "uakino") {
+                val nid = Regex("""data-news_id="(\d+)"""").find(html)?.groupValues?.get(1) ?: Regex("""/(\d+)-""").find(pUrl)?.groupValues?.get(1)
+                val base = Regex("""^https?://[^/]+""").find(pUrl)?.value ?: "https://uakino.me"
+                val ajax = nid?.let { NetClient.getText("$base/engine/ajax/playlists.php?news_id=$it&xfield=playlist", mapOf("Referer" to pUrl, "X-Requested-With" to "XMLHttpRequest")) }.orEmpty()
+                val plUrls = Regex("""data-file="([^"]+)"""").findAll(ajax).map { it.groupValues[1].let { u -> if (u.startsWith("//")) "https:$u" else u } }.distinct().take(6).toList()
+                val uaEps = plUrls.flatMap { extractIframeStreams(it, pUrl) }
+                if (uaEps.isNotEmpty()) return VodDetails(item, desc, listOf(VodTranslation("UAKino (UA)", uaEps)))
+            }
             val direct = streamRe.findAll(html).map { it.value.replace("\\/", "/") }.distinct().take(6).toList()
             val iframes = doc.select("iframe[src], iframe[data-src], [data-frame]").mapNotNull {
                 val s = it.absUrl("src").ifBlank { it.absUrl("data-src") }.ifBlank { it.attr("data-frame") }
@@ -258,7 +274,7 @@ object VodProviders {
             "alloha" -> Balancers.allohaCatalog(catId)
             "filmix" -> Balancers.filmixCatalog(catId).ifEmpty { parseHtmlCatalog(service, categoryPath(service, catId)) }
             "anilibria" -> loadAnilibria(service.baseUrl, null)
-            "kodik" -> loadShikimori(service.baseUrl, null)
+            "kodik" -> loadShikimori(service.baseUrl, null, catId)
             "hdrezka" -> {
                 val path = categoryPath(service, catId)
                 fetchWithMirrors(path, rezkaMirrors(service.baseUrl))?.let { parseHtmlCatalog(service.copy(baseUrl = it.first), path) } ?: parseHtmlCatalog(service, path)
