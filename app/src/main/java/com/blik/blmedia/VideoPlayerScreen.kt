@@ -163,8 +163,8 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
         }
     }
     var showHud by remember { mutableStateOf(true) }
-    LaunchedEffect(showHud, isPlaying, locked) { if (showHud && isPlaying && !locked) { delay(2000L); showHud = false } }
     var locked by remember { mutableStateOf(false) }
+    LaunchedEffect(showHud, isPlaying, locked) { if (showHud && isPlaying && !locked) { delay(2000L); showHud = false } }
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var gestureHud by remember { mutableStateOf<String?>(null) }
     var showTracks by remember { mutableStateOf(false) }
