@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.res.painterResource
 import coil.compose.AsyncImage
 
 val BlBlue = Color(0xFF0E2A47)
@@ -42,13 +43,14 @@ fun VodPosterCard(item: VodItem, modifier: Modifier = Modifier, onClick: () -> U
 }
 
 @Composable
-fun HomeTile(icon: ImageVector, title: String, subtitle: String = "", bg: Color = BlTile, onClick: () -> Unit) {
-    Box(Modifier.aspectRatio(1.08f).clip(RoundedCornerShape(16.dp)).background(Brush.linearGradient(listOf(bg, Color(0xFF0F3B5F)))).border(1.dp, Color(0x3300E5FF), RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(12.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, null, tint = Color(0xFFE1F5FE), modifier = Modifier.size(44.dp))
-            Spacer(Modifier.height(8.dp))
+fun HomeTile(icon: ImageVector, title: String, subtitle: String = "", bg: Color = BlTile, imgRes: Int? = null, onClick: () -> Unit) {
+    Box(Modifier.aspectRatio(1.08f).clip(RoundedCornerShape(16.dp)).background(Brush.linearGradient(listOf(bg, Color(0xFF0F3B5F)))).border(1.dp, Color(0x3300E5FF), RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(10.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = Modifier.fillMaxSize()) {
+            if (imgRes != null) Image(painterResource(imgRes), contentDescription = title, contentScale = ContentScale.Fit, modifier = Modifier.weight(1f).fillMaxWidth().padding(4.dp))
+            else Icon(icon, null, tint = Color(0xFFE1F5FE), modifier = Modifier.size(44.dp))
+            Spacer(Modifier.height(6.dp))
             Text(title, color = Color(0xFFE1F5FE), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle.isNotBlank()) Text(subtitle, color = Color(0xFFB3E5FC), style = MaterialTheme.typography.labelSmall)
+            if (subtitle.isNotBlank()) Text(subtitle, color = Color(0xFFB3E5FC), style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
     }
 }
@@ -62,9 +64,10 @@ fun HomeGridScreen(services: List<VodService>, onOpenService: (VodService) -> Un
         item { HomeTile(Icons.Default.Settings, "НАСТРОЙКИ", "", BlTile, onOpenSettings) }
         item { HomeTile(Icons.Default.History, "ИСТОРИЯ", "", BlTile, onOpenHist) }
         item { HomeTile(Icons.Default.Bookmarks, "ИЗБРАННОЕ", "", BlTile, onOpenFav) }
-        item { HomeTile(Icons.Default.LiveTv, "IPTV ТВ", "Каналы и M3U", Color(0xFF1565C0), onOpenIptv) }
+        item { HomeTile(Icons.Default.LiveTv, "IPTV ТВ", "Каналы и M3U", Color(0xFF1565C0), R.drawable.tile_iptv, onOpenIptv) }
         items(pinned, key = { it.id }) { s ->
-            HomeTile(Icons.Default.ViewModule, s.name, "Обзор (${s.langTag})", BlTile) { onOpenService(s) }
+            val res = when (s.id) { "filmix" -> R.drawable.tile_filmix; "hdrezka" -> R.drawable.tile_hdrezka; else -> null }
+            HomeTile(Icons.Default.ViewModule, s.name, "Обзор (${s.langTag})", BlTile, res) { onOpenService(s) }
         }
     }
 }
