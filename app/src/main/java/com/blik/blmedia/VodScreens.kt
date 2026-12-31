@@ -165,13 +165,19 @@ fun DetailsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(12.dp)); Text(d.description.ifBlank { "Описание отсутствует." })
-        } else if (selectedTrans == null) LazyColumn(Modifier.fillMaxSize()) {
+        } else if (selectedTrans == null) {
+            if (d.translations.isEmpty()) Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Text("Видео не найдено на этом источнике", color = Color(0xFFA8B8CE))
+                Spacer(Modifier.height(10.dp))
+                Text(d.description.ifBlank { "Попробуйте поиск по названию в другом каталоге (Eneyida / UAKino / AniLibria)" }, color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+            } else LazyColumn(Modifier.fillMaxSize()) {
             items(d.translations) { tr ->
                 ListItem(leadingContent = { Icon(Icons.Default.Folder, null, tint = Color(0xFF4F829D), modifier = Modifier.size(34.dp)) },
                     headlineContent = { Text(d.item.title, fontWeight = FontWeight.Medium) },
                     supportingContent = { Text("${tr.name} (${tr.episodes.size})") },
                     modifier = Modifier.clickable { if (tr.episodes.size == 1) vm.playVod(d.item, tr, 0) else selectedTrans = tr })
                 HorizontalDivider()
+            }
             }
         } else Column(Modifier.fillMaxSize()) {
             TextButton(onClick = { selectedTrans = null }) { Text("⬅ К озвучкам (${selectedTrans!!.name})") }

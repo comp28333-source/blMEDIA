@@ -247,7 +247,7 @@ object VodProviders {
                 if (d != null && d.translations.any { it.episodes.any { e -> e.streamUrl.isNotBlank() } }) return d.copy(item = item)
             }
         }
-        val kb = if (allowCross) Balancers.kinoboxPlayers("", item.title) else emptyList()
+        val kb = if (allowCross) Balancers.kinoboxPlayers("", Balancers.findImdbId(item.origTitle.ifBlank { item.title }), item.title) + Balancers.kodikPlayers("", "", item.title) else emptyList()
         return VodDetails(item, if (kb.isEmpty()) "Источник недоступен." else "", kb)
     }
 
@@ -281,7 +281,12 @@ object VodProviders {
     suspend fun loadDetails(item: VodItem): VodDetails = withContext(Dispatchers.IO) {
         if (item.pageUrl.startsWith("filmix_api:")) {
             val d = Balancers.filmixDetails(item)
-            if (d != null && d.translations.isNotEmpty()) d else VodDetails(item, "", Balancers.kinoboxPlayers("", item.title))
+            if (d != null && d.translations.isNotEmpty()) d
+            else {
+                val cross = parseHtmlDetails(item, allowCross = true)
+                if (cross.translations.isNotEmpty()) cross
+                else VodDetails(item, d?.description.orEmpty(), Balancers.kinoboxPlayers("", Balancers.findImdbId(item.origTitle.ifBlank { item.title }), item.title))
+            }
         } else if (item.serviceId == "anilibria") loadAnilibriaDetails(item) ?: VodDetails(item)
         else if (item.serviceId == "kodik") {
             loadAnilibria("https://api.anilibria.tv", item.title).firstOrNull()?.let { loadAnilibriaDetails(it) } ?: parseHtmlDetails(item)
