@@ -20,11 +20,17 @@ object NetClient {
         .followRedirects(true).followSslRedirects(true).retryOnConnectionFailure(true).build()
     val mediaHttp: OkHttpClient = http.newBuilder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
         .sslSocketFactory(ssl.socketFactory, tm).hostnameVerifier { _, _ -> true }.build()
-    fun getText(url: String, headers: Map<String, String> = emptyMap()): String? = runCatching {
-        val b = Request.Builder().url(url).header("User-Agent", UA)
+    @Volatile var lastErr: String = ""
+    fun getText(url: String, headers: Map<String, String> = emptyMap()): String? = try {
+        val b = Request.Builder().url(url).header("User-Agent", UA).header("Accept", "*/*")
         headers.forEach { (k, v) -> b.header(k, v) }
-        mediaHttp.newCall(b.build()).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
-    }.getOrNull()
+        val req = b.build()
+        val resp = try { http.newCall(req).execute() } catch (_: SSLException) { mediaHttp.newCall(req).execute() }
+        resp.use { r ->
+            if (r.isSuccessful) { lastErr = ""; r.body?.string() }
+            else { lastErr = "HTTP ${r.code}"; null }
+        }
+    } catch (e: Exception) { lastErr = "${e.javaClass.simpleName}: ${e.message}"; null }
     fun postForm(url: String, form: Map<String, String>, headers: Map<String, String> = emptyMap()): String? = runCatching {
         val fb = FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build()
         val b = Request.Builder().url(url).post(fb).header("User-Agent", UA)

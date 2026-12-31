@@ -129,6 +129,7 @@ fun CatalogServiceScreen(service: VodService, vm: MainViewModel, onOpenItem: (Vo
             }
             LazyVerticalGrid(columns = GridCells.Adaptive(130.dp), contentPadding = PaddingValues(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (list.isEmpty()) item { Text(NetClient.lastErr.ifBlank { "Каталог пуст или заблокирован провайдером" }, color = Color.Gray, modifier = Modifier.padding(16.dp)) }
                 items(list) { item -> VodPosterCard(item, Modifier.fillMaxWidth()) { onOpenItem(item) } }
             }
         } else LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {

@@ -44,7 +44,7 @@ object Balancers {
             val ctry = o["countries"].arr()?.joinToString(", ") { it.str() }.orEmpty()
             val gen = o["categories"].arr()?.joinToString(", ") { it.str() }.orEmpty()
             VodItem("filmix", id, title, o["original_title"].str().ifBlank { o["original_name"].str() }, o["poster"].str(),
-                o["year"].str(), ctry, gen, o["quality"].str().ifBlank { "HD" }, "Видео", "filmix_api:$id:${o["kp_id"].str()}")
+                o["year"].str(), ctry, gen, o["quality"].str().ifBlank { "HD" }, "Видео", "filmix_api:$id:${o["kp_id"].str()}:${o["alt_name"].str()}")
         }
     }.getOrDefault(emptyList())
 
@@ -109,7 +109,7 @@ object Balancers {
             "anime" -> "https://api.alloha.tv/?token=$tok&list=anime&order=date&page=1"
             else -> "https://api.alloha.tv/?token=$tok&list=movie&order=date&page=1"
         }
-        val txt = NetClient.getText(url) ?: return@runCatching emptyList()
+        val txt = NetClient.getText(url, mapOf("Accept" to "application/json")) ?: return@runCatching emptyList()
         val rawData = json.parseToJsonElement(txt).obj()?.get("data")
         val list = rawData.arr()?.mapNotNull { it.obj() } ?: listOfNotNull(rawData.obj())
         list.mapNotNull { o ->
@@ -126,7 +126,7 @@ object Balancers {
         val qs = listOfNotNull(kpId.takeIf { it.isNotBlank() && it != "0" }?.let { "kp=$it" },
             "name=${URLEncoder.encode(title, "UTF-8")}", imdbId.takeIf { it.startsWith("tt") }?.let { "imdb=$it" })
         for (q in qs) {
-            val txt = NetClient.getText("https://api.alloha.tv/?token=$tok&$q") ?: continue
+            val txt = NetClient.getText("https://api.alloha.tv/?token=$tok&$q", mapOf("Accept" to "application/json")) ?: continue
             val data = json.parseToJsonElement(txt).obj()?.get("data").obj() ?: continue
             val out = mutableListOf<VodTranslation>()
             data["seasons"].obj()?.forEach { (sk, sv) ->

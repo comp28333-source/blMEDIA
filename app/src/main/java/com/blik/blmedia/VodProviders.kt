@@ -11,7 +11,7 @@ object VodProviders {
     fun init(ctx: android.content.Context) { appCtx = ctx.applicationContext }
     private suspend fun fetchSmart(url: String): String? {
         val h = NetClient.getText(url)
-        if (!h.isNullOrBlank() && h.length > 1500 && !h.contains("Just a moment", true)) return h
+        if (!h.isNullOrBlank() && h.length > 1500 && !h.contains("Just a moment", true) && !h.contains("within.website") && !h.contains("не бот")) return h
         return appCtx?.let { WebExtractor.fetchHtml(it, url) } ?: h
     }
     val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -24,11 +24,12 @@ object VodProviders {
         VodService("uakino", "UAKINO(UA)", "https://uakino.me", "UA", true, true, 4, "Фільми українською"),
         VodService("anilibria", "ANILIBRIA", "https://aniliberty.top", "RU", true, true, 5, "Аниме (AniLiberty)"),
         VodService("kodik", "KODIK (Аниме/Дорамы)", "https://shikimori.one", "RU", true, false, 6, "Аниме и онгоинги"),
-        VodService("hdrezka", "HDREZKA", "https://hdrezka.ag", "RU/UA", true, true, 7, "Фильмы, сериалы, аниме, дорамы")
+        VodService("hdrezka", "HDREZKA", "https://hdrezka.ag", "RU/UA", true, true, 7, "Фильмы, сериалы, аниме, дорамы"),
+        VodService("seasonvar", "SEASONVAR", "http://seasonvar.ru", "RU", true, true, 8, "Сериалы онлайн")
     )
 
     fun categoriesFor(serviceId: String): List<VodCategory> = when (serviceId) {
-        "anilibria" -> listOf(VodCategory("all", "Полный список", "", 0xFF546E7A))
+        "anilibria", "seasonvar" -> listOf(VodCategory("all", "Полный список", "", 0xFF546E7A))
         "uakino" -> listOf(VodCategory("films", "Фильмы", "films", 0xFF0D5AA7))
         "kodik" -> listOf(
             VodCategory("all", "Популярное", "", 0xFF546E7A),
@@ -73,6 +74,30 @@ object VodProviders {
             }
         }
     }
+
+
+    private fun loadSeasonvar(base: String, query: String?): List<VodItem> = runCatching {
+        if (!query.isNullOrBlank()) {
+            val txt = NetClient.getText("$base/autocomplete.php?query=${URLEncoder.encode(query, "UTF-8")}") ?: return@runCatching emptyList()
+            val obj = json.parseToJsonElement(txt) as? JsonObject ?: return@runCatching emptyList()
+            val sugs = obj["suggestions"] as? JsonArray ?: return@runCatching emptyList()
+            val datas = obj["data"] as? JsonArray ?: return@runCatching emptyList()
+            return@runCatching sugs.indices.mapNotNull { i ->
+                val t = (sugs[i] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+                val d = (datas.getOrNull(i) as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+                val sid = Regex("""serial-(\d+)""").find(d)?.groupValues?.get(1).orEmpty()
+                VodItem("seasonvar", sid.ifBlank { "sv_$i" }, t, "", "https://cdn.seasonvar.ru/oblojka/$sid.jpg", "", "Мир", "Сериал", "HD", "Сериал", "$base/${d.trimStart('/')}")
+            }
+        }
+        val html = NetClient.getText("$base/") ?: return@runCatching emptyList()
+        val doc = Jsoup.parse(html, base)
+        doc.select("a[href^=/serial-]").distinctBy { it.attr("href") }.take(32).mapIndexedNotNull { idx, a ->
+            val href = a.absUrl("href"); val sid = Regex("""serial-(\d+)""").find(href)?.groupValues?.get(1) ?: return@mapIndexedNotNull null
+            val t = a.selectFirst(".pgs-sinfo-t, span, b")?.text()?.trim()?.ifBlank { null } ?: a.text().trim()
+            if (t.length < 2) return@mapIndexedNotNull null
+            VodItem("seasonvar", sid, t, "", "https://cdn.seasonvar.ru/oblojka/$sid.jpg", "", "Мир", "Сериал", "HD", "Сериал", href)
+        }
+    }.getOrDefault(emptyList())
 
     private fun loadAnilibria(base: String, query: String?): List<VodItem> = runCatching {
         val url = if (query.isNullOrBlank()) "$base/api/v1/anime/releases/latest?limit=28"
@@ -272,6 +297,7 @@ object VodProviders {
     suspend fun loadCatalog(service: VodService, catId: String) = withContext(Dispatchers.IO) {
         when (service.id) {
             "alloha" -> Balancers.allohaCatalog(catId)
+            "seasonvar" -> loadSeasonvar(service.baseUrl, null)
             "filmix" -> Balancers.filmixCatalog(catId).ifEmpty { parseHtmlCatalog(service, categoryPath(service, catId)) }
             "anilibria" -> loadAnilibria(service.baseUrl, null)
             "kodik" -> loadShikimori(service.baseUrl, null, catId)
@@ -287,6 +313,7 @@ object VodProviders {
         val q = URLEncoder.encode(query, "UTF-8")
         when (service.id) {
             "alloha" -> Balancers.allohaCatalog("all", query)
+            "seasonvar" -> loadSeasonvar(service.baseUrl, query)
             "filmix" -> Balancers.filmixCatalog("all", query).ifEmpty { parseHtmlCatalog(service, "${service.baseUrl.trimEnd('/')}/search/$q") }
             "anilibria" -> loadAnilibria(service.baseUrl, query)
             "kodik" -> loadShikimori(service.baseUrl, query)
@@ -305,6 +332,7 @@ object VodProviders {
             val cross = parseHtmlDetails(item, allowCross = true)
             val merged = (d?.translations.orEmpty() + cross.translations).distinctBy { it.name }
             if (merged.isNotEmpty()) VodDetails(item, d?.description.orEmpty().ifBlank { cross.description }, merged)
+            else { val alt = item.pageUrl.split(":").getOrNull(3).orEmpty(); val u = "https://filmix.my/films/${item.id}-$alt.html"; val sn = if (alt.isNotBlank()) appCtx?.let { WebExtractor.sniffStream(it, u) } else null; if (!sn.isNullOrBlank()) VodDetails(item, d?.description.orEmpty(), listOf(VodTranslation("Filmix", listOf(VodEpisode("fxw", "Смотреть", 1, 1, streamUrl = sn))))) else VodDetails(item, d?.description.orEmpty(), Balancers.allohaPlayers("", Balancers.findImdbId(item.origTitle.ifBlank { item.title }), item.title)) }
             else {
                 val cross = parseHtmlDetails(item, allowCross = true)
                 if (cross.translations.isNotEmpty()) cross
