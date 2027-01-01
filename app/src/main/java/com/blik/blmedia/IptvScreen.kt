@@ -11,6 +11,13 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import android.graphics.BlurMaskFilter
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -25,9 +32,25 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
 
-private val TvBg = Color(0xFF232528)
+private val TvBg = Color(0xFF1D222B)
 private val TvCard = Color(0xFF323539)
 private val TvCatSel = Color(0xFF4993B3)
+fun Modifier.neo3d(selected: Boolean = false, radius: Dp = 14.dp): Modifier = this.drawWithCache {
+    val rad = radius.toPx()
+    val pLight = Paint().apply { asFrameworkPaint().apply { isAntiAlias = true; color = Color(0x283E4C63).toArgb(); maskFilter = BlurMaskFilter(12f, BlurMaskFilter.Blur.NORMAL) } }
+    val pDark = Paint().apply { asFrameworkPaint().apply { isAntiAlias = true; color = Color(0xC807090D).toArgb(); maskFilter = BlurMaskFilter(14f, BlurMaskFilter.Blur.NORMAL) } }
+    val fill = Brush.linearGradient(if (selected) listOf(Color(0xFF1E5278), Color(0xFF123047)) else listOf(Color(0xFF272E3B), Color(0xFF1B2029)))
+    val rim = Brush.linearGradient(if (selected) listOf(Color(0x8800E5FF), Color(0x2200E5FF)) else listOf(Color(0x36FFFFFF), Color(0x18000000)))
+    onDrawBehind {
+        drawIntoCanvas { c ->
+            c.drawRoundRect(-4f, -4f, size.width - 2f, size.height - 2f, rad, rad, pLight)
+            c.drawRoundRect(5f, 5f, size.width + 5f, size.height + 5f, rad, rad, pDark)
+        }
+        drawRoundRect(fill, cornerRadius = CornerRadius(rad, rad))
+        drawRoundRect(rim, cornerRadius = CornerRadius(rad, rad), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()))
+    }
+}
+
 
 @Composable
 fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
@@ -133,23 +156,23 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
         val selCat = if (groups.containsKey(savedCat)) savedCat else groups.keys.firstOrNull().orEmpty()
         val shown = if (tab == 2 && byCat) groups[selCat].orEmpty() else filtered
         Row(Modifier.fillMaxSize()) {
-            if (tab == 2 && byCat) LazyColumn(Modifier.width(136.dp).fillMaxHeight().background(Color(0xFF1B1D20)).padding(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (tab == 2 && byCat) LazyColumn(Modifier.width(142.dp).fillMaxHeight().background(Color(0xFF181C24)).padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(groups.keys.toList()) { g ->
                     val cnt = groups[g]?.size ?: 0
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(if (g == selCat) TvCatSel else TvCard)
+                    Column(Modifier.fillMaxWidth().neo3d(selected = (g == selCat), radius = 12.dp).clip(RoundedCornerShape(12.dp))
                         .clickable { vm.setIptvSelectedCat(g) }.padding(10.dp)) {
                         Text(g, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                         Text("$cnt кан.", color = Color(0xFFD0D7DE), style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
-            if (gridMode) LazyVerticalGrid(columns = GridCells.Adaptive(when (cardSize) { 1 -> 165.dp; 2 -> 215.dp; else -> 130.dp }), contentPadding = PaddingValues(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+            if (gridMode) LazyVerticalGrid(columns = GridCells.Adaptive(when (cardSize) { 1 -> 165.dp; 2 -> 215.dp; else -> 130.dp }), contentPadding = PaddingValues(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
                 items(shown, key = { it.id }) { ch ->
                     ChannelTile(ch, cardSize, myUrls.contains(ch.streamUrl), { vm.playChannel(ch, shown) }, { vm.toggleChannelFav(ch) }, { vm.toggleInMyPlaylist(ch) }, { editCh = ch })
                 }
-            } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(shown, key = { it.id }) { ch ->
                     ChannelRow(ch, cardSize, myUrls.contains(ch.streamUrl), { vm.playChannel(ch, shown) }, { vm.toggleChannelFav(ch) }, { vm.toggleInMyPlaylist(ch) }, { editCh = ch })
                 }
@@ -167,7 +190,7 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
 fun ChannelTile(ch: IptvChannel, sz: Int, inMy: Boolean, onPlay: () -> Unit, onFav: () -> Unit, onMy: () -> Unit, onEdit: () -> Unit) {
     val ico = when (sz) { 1 -> 54.dp; 2 -> 72.dp; else -> 40.dp }; val fnt = when (sz) { 1 -> 14.sp; 2 -> 16.sp; else -> 12.sp }
     val dot = when (ch.status) { ChannelStatus.ONLINE -> Color(0xFF00E676); ChannelStatus.OFFLINE -> Color(0xFFFF5252); else -> Color.Gray }
-    Column(Modifier.clip(RoundedCornerShape(4.dp)).background(TvCard).clickable(onClick = onPlay).padding(8.dp)) {
+    Column(Modifier.neo3d(radius = 14.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onPlay).padding(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (ch.logoUrl.isNotBlank()) AsyncImage(ch.logoUrl, null, contentScale = ContentScale.Fit, modifier = Modifier.size(ico))
             else Box(Modifier.size(ico), contentAlignment = Alignment.Center) { Text(ch.name.take(1).uppercase(), color = Color(0xFF81D4FA), fontSize = 22.sp, fontWeight = FontWeight.Bold) }
@@ -186,7 +209,7 @@ fun ChannelTile(ch: IptvChannel, sz: Int, inMy: Boolean, onPlay: () -> Unit, onF
 fun ChannelRow(ch: IptvChannel, sz: Int, inMy: Boolean, onPlay: () -> Unit, onFav: () -> Unit, onMy: () -> Unit, onEdit: () -> Unit) {
     val pad = when (sz) { 1 -> 14.dp; 2 -> 18.dp; else -> 10.dp }; val ico = when (sz) { 1 -> 40.dp; 2 -> 56.dp; else -> 28.dp }; val fnt = when (sz) { 1 -> 16.sp; 2 -> 18.sp; else -> 14.sp }
     val dot = when (ch.status) { ChannelStatus.ONLINE -> Color(0xFF00E676); ChannelStatus.OFFLINE -> Color(0xFFFF5252); else -> Color.Gray }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(TvCard).clickable(onClick = onPlay).padding(pad), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().neo3d(radius = 14.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onPlay).padding(pad), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(9.dp).background(dot, CircleShape)); Spacer(Modifier.width(8.dp))
         if (ch.logoUrl.isNotBlank()) { AsyncImage(ch.logoUrl, null, contentScale = ContentScale.Fit, modifier = Modifier.size(ico)); Spacer(Modifier.width(8.dp)) }
         Text(ch.name, color = Color.White, fontSize = fnt, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)

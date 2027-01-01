@@ -137,23 +137,24 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
         val mh = when (curQual) { "360p" -> 360; "480p" -> 480; "720p" -> 720; else -> Int.MAX_VALUE }
         val mw = if (mh == Int.MAX_VALUE) Int.MAX_VALUE else mh * 16 / 9
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setMaxVideoSize(mw, mh).build()
-        player.setMediaItem(MediaItem.fromUri(cleanUrl)); player.prepare()
+        player.setMediaItem(MediaItem.fromUri(cleanUrl)); audioFx.attach(player.audioSessionId); player.prepare()
         val saved = vm.getSavedPos(curKey); if (saved > 3000L) player.seekTo(saved)
     }
     DisposableEffect(player) {
         val lst = object : Player.Listener {
             override fun onPlaybackStateChanged(s: Int) { isBuffering = (s == Player.STATE_BUFFERING) }
             override fun onIsPlayingChanged(p: Boolean) { isPlaying = p }
+            override fun onAudioSessionIdChanged(sid: Int) { audioFx.attach(sid) }
             override fun onPlayerError(e: PlaybackException) {
                 if (!retriedHls && !cleanUrl.contains(".m3u8", true)) {
                     retriedHls = true
                     player.setMediaSource(HlsMediaSource.Factory(DefaultDataSource.Factory(ctx, okFactory)).createMediaSource(MediaItem.fromUri(cleanUrl)))
-                    player.prepare()
+                    audioFx.attach(player.audioSessionId); player.prepare()
                 } else { if (webStream != null && embedUrl.isNotBlank()) { webStream = null; disableSniff = true; forceWeb = true } else { errText = "${e.errorCodeName}: ${e.cause?.localizedMessage ?: e.localizedMessage}"; isBuffering = false } }
             }
         }
         player.addListener(lst)
-        onDispose { vm.saveProgress(req.copy(mediaKey = curKey, streamUrl = playUrl, currentIndex = curIdx), player.currentPosition, player.duration); player.release() }
+        onDispose { vm.saveProgress(req.copy(mediaKey = curKey, streamUrl = playUrl, currentIndex = curIdx), player.currentPosition, player.duration); audioFx.release(); player.release() }
     }
     LaunchedEffect(curKey) {
         while (true) {
@@ -171,6 +172,9 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
     var showQualDlg by remember { mutableStateOf(false) }
     var showDlDlg by remember { mutableStateOf(false) }
     val audioMgr = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val audioFx = remember { AudioFxController() }
+    var showEq by remember { mutableStateOf(false) }
+    var vol200 by remember { mutableIntStateOf(audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / audioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)) }
     if (forceWeb && embedUrl.isNotBlank()) { WebViewEmbedPlayer(embedUrl, curTitle, disableSniff, { orient = OrientationMode.entries[(orient.ordinal + 1) % 3] }, { u, h -> webStream = u; webHdrs = h }, onClose); return }
 
     Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(locked) {
@@ -192,10 +196,14 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
                 val nb = (cb - drag.y / 600f).coerceIn(0.05f, 1f); if (lp != null) { lp.screenBrightness = nb; act.window.attributes = lp }
                 gestureHud = "☀ ${(nb * 100).toInt()}%"
             } else {
-                val mv = audioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC); val cv = audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC)
-                val st = if (drag.y < -18f) 1 else if (drag.y > 18f) -1 else 0
-                if (st != 0) audioMgr.setStreamVolume(AudioManager.STREAM_MUSIC, (cv + st).coerceIn(0, mv), 0)
-                gestureHud = "🔊 ${audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / mv.coerceAtLeast(1)}%"
+                val mv = audioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                val step = (-drag.y / 8f).toInt()
+                if (step != 0) {
+                    vol200 = (vol200 + step).coerceIn(0, 200)
+                    if (vol200 <= 100) { audioFx.setBoost(0); audioMgr.setStreamVolume(AudioManager.STREAM_MUSIC, (vol200 * mv / 100).coerceIn(0, mv), 0) }
+                    else { audioMgr.setStreamVolume(AudioManager.STREAM_MUSIC, mv, 0); audioFx.setBoost(vol200 - 100) }
+                }
+                gestureHud = if (vol200 > 100) "🔊 $vol200% (Усиление)" else "🔊 $vol200%"
             }
         }
     }) {
@@ -227,6 +235,7 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
                     TextButton(onClick = { showQualDlg = true }) { Text(curQual, color = Color(0xFF00E5FF)) }
                     IconButton(onClick = { showDlDlg = true }) { Icon(Icons.Default.Download, null, tint = Color.White) }
                     IconButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW).apply { setDataAndType(Uri.parse(cleanUrl), "video/*") }) } }) { Icon(Icons.Default.OpenInNew, null, tint = Color.White) }
+                    IconButton(onClick = { showEq = true }) { Icon(Icons.Default.GraphicEq, null, tint = Color(0xFF00E5FF)) }
                     IconButton(onClick = { showTracks = true }) { Icon(Icons.Default.Subtitles, null, tint = Color.White) }
                     IconButton(onClick = { resizeMode = if (resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT }) {
                         Icon(Icons.Default.AspectRatio, null, tint = Color.White)
@@ -276,6 +285,27 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
                 }
             }
         }, confirmButton = { TextButton(onClick = { showDlDlg = false }) { Text("Отмена") } })
+        if (showEq) AlertDialog(onDismissRequest = { showEq = false }, title = { Text("Эквалайзер и Усиление") }, text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Громкость: $vol200%", style = MaterialTheme.typography.labelLarge)
+                Slider(value = vol200.toFloat(), onValueChange = { v ->
+                    vol200 = v.toInt(); val mv = audioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    if (vol200 <= 100) { audioFx.setBoost(0); audioMgr.setStreamVolume(AudioManager.STREAM_MUSIC, vol200 * mv / 100, 0) }
+                    else { audioMgr.setStreamVolume(AudioManager.STREAM_MUSIC, mv, 0); audioFx.setBoost(vol200 - 100) }
+                }, valueRange = 0f..200f)
+                val prs = remember(showEq) { audioFx.presets() }
+                if (prs.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    prs.forEachIndexed { i, nm -> FilterChip(selected = false, onClick = { audioFx.usePreset(i) }, label = { Text(nm, maxLines = 1) }) }
+                }
+                val cnt = remember(showEq) { audioFx.bandCount() }; val rng = remember(showEq) { audioFx.bandRange() }
+                for (b in 0 until cnt) {
+                    var lvl by remember(showEq, b) { mutableFloatStateOf(audioFx.getBandLevel(b).toFloat()) }
+                    Text("${audioFx.bandFreqHz(b)} Гц", style = MaterialTheme.typography.labelSmall)
+                    Slider(value = lvl, onValueChange = { lvl = it; audioFx.setBandLevel(b, it.toInt().toShort()) }, valueRange = rng.first.toFloat()..rng.second.toFloat())
+                }
+                OutlinedButton(onClick = { audioFx.openSystemEq(ctx) }, modifier = Modifier.fillMaxWidth()) { Text("Системный эквалайзер Android") }
+            }
+        }, confirmButton = { TextButton(onClick = { showEq = false }) { Text("Готово") } })
         if (showTracks) AlertDialog(onDismissRequest = { showTracks = false }, title = { Text("Аудио / Субтитры") }, text = {
             Column {
                 player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO || it.type == C.TRACK_TYPE_TEXT }.forEachIndexed { idx, g ->
