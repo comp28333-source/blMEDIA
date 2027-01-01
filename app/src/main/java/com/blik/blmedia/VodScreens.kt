@@ -32,7 +32,8 @@ fun VodPosterCard(item: VodItem, modifier: Modifier = Modifier, onClick: () -> U
     Card(modifier = modifier.width(136.dp).clickable(onClick = onClick), shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = BlCardBlue)) {
         Box(Modifier.fillMaxWidth().height(185.dp).background(Color(0xFF263238))) {
-            AsyncImage(model = item.posterUrl, contentDescription = item.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            val imgReq = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current).data(item.posterUrl).apply { if (item.serviceId == "animelib" || item.posterUrl.contains("imglib")) addHeader("Referer", "https://animelib.org/") }.build()
+            AsyncImage(model = imgReq, contentDescription = item.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Text(item.quality, color = Color.White, style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(4.dp).background(Color(0xAA000000), RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 2.dp))
         }

@@ -74,6 +74,19 @@ object Balancers {
         json.parseToJsonElement(txt).obj()?.get("d").arr()?.firstOrNull()?.obj()?.get("id").str()
     }.getOrDefault("")
 
+    private fun filmixWebPlayers(id: String): List<VodTranslation> = runCatching {
+        val base = "https://filmix.gg"
+        val playUrl = "$base/play/$id"
+        NetClient.getText(playUrl)
+        val body = NetClient.postForm("$base/api/movies/player-data?t=${System.currentTimeMillis()}",
+            mapOf("post_id" to id, "showfull" to "true"),
+            mapOf("X-Requested-With" to "XMLHttpRequest", "Referer" to playUrl)) ?: return@runCatching emptyList()
+        val msg = json.parseToJsonElement(body).obj()?.get("message").obj() ?: return@runCatching emptyList()
+        val linksObj = msg["hash"].obj()?.get("links").obj() ?: msg["translations"].obj()?.get("video").obj()
+        val names = linksObj?.keys?.toList().orEmpty().ifEmpty { listOf("Filmix Плеер") }
+        names.map { tr -> VodTranslation(tr, listOf(VodEpisode("fxp_$tr", "Смотреть ($tr)", 1, 1, embedUrl = playUrl))) }
+    }.getOrDefault(emptyList())
+
     fun filmixDetails(item: VodItem): VodDetails? = runCatching {
         val parts = item.pageUrl.split(":"); val id = parts.getOrNull(1) ?: return@runCatching null
         val o = getFilmixJson("/post/$id").obj()
@@ -102,7 +115,7 @@ object Balancers {
                 if (eps.isNotEmpty()) out += VodTranslation("$trName (S$sNum)", eps)
             }
         }
-        val bal = allohaPlayers(kpId, imdbId, item.title)
+        val bal = if (out.isEmpty()) filmixWebPlayers(id) else emptyList()
         VodDetails(item, desc, out + bal)
     }.getOrNull()
 
