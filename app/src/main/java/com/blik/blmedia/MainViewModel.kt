@@ -48,13 +48,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val saved = db.getSetting("vod_services")
-                if (saved.isNotBlank() && db.getSetting("services_ver") == "3") {
+                if (saved.isNotBlank() && db.getSetting("services_ver") == "4") {
                     val oldMap = json.decodeFromString<List<VodService>>(saved).associateBy { it.id }
                     services.value = VodProviders.defaultServices.map { def ->
                         oldMap[def.id]?.let { o -> def.copy(enabled = o.enabled, pinnedOnHome = o.pinnedOnHome) } ?: def
                     }
                 } else {
-                    db.setSetting("services_ver", "3")
+                    db.setSetting("services_ver", "4")
                     db.setSetting("vod_services", json.encodeToString(VodProviders.defaultServices))
                 }
             }

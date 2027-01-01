@@ -21,7 +21,6 @@ object VodProviders {
 
     val defaultServices = listOf(
         VodService("tmdb", "TMDB", "https://api.themoviedb.org/3", "RU/UA", true, true, 0, "Каталог themoviedb.org (API Key)"),
-        VodService("alloha", "ALLOHA", "https://api.alloha.tv", "RU/UA", true, true, 1, "Фильмы, сериалы, аниме, дорамы"),
         VodService("filmix", "FILMIX", "https://filmix.my", "RU", true, true, 2, "Каталог Filmix + Alloha"),
         VodService("eneyida", "ENEYIDA(UA)", "https://eneyida.tv", "UA", true, true, 3, "Фільми, серіали, мультфільми, аніме"),
         VodService("uakino", "UAKINO(UA)", "https://uakino.me", "UA", true, true, 4, "Фільми українською"),
@@ -90,7 +89,7 @@ object VodProviders {
                 val t = (sugs[i] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
                 val d = (datas.getOrNull(i) as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
                 val sid = Regex("""serial-(\d+)""").find(d)?.groupValues?.get(1).orEmpty()
-                VodItem("seasonvar", sid.ifBlank { "sv_$i" }, t, "", "http://cdn.seasonvar.ru/oblojka/small/$sid.jpg", "", "Мир", "Сериал", "HD", "Сериал", "$base/${d.trimStart('/')}")
+                VodItem("seasonvar", sid.ifBlank { "sv_$i" }, t, "", "https://cdn.svstat.net/oblojka/$sid.jpg", "", "Мир", "Сериал", "HD", "Сериал", "$base/${d.trimStart('/')}")
             }
         }
         val html = NetClient.getText("$base/") ?: return@runCatching emptyList()
@@ -99,7 +98,7 @@ object VodProviders {
             val href = a.absUrl("href"); val sid = Regex("""serial-(\d+)""").find(href)?.groupValues?.get(1) ?: return@mapIndexedNotNull null
             val t = (a.selectFirst(".pgs-sinfo-t, span, b")?.text()?.trim()?.ifBlank { null } ?: a.text().trim()).trimStart('/', ' ')
             if (t.length < 2) return@mapIndexedNotNull null
-            VodItem("seasonvar", sid, t, "", "http://cdn.seasonvar.ru/oblojka/small/$sid.jpg", "", "Мир", "Сериал", "HD", "Сериал", href)
+            VodItem("seasonvar", sid, t, "", "https://cdn.svstat.net/oblojka/$sid.jpg", "", "Мир", "Сериал", "HD", "Сериал", href)
         }
     }.getOrDefault(emptyList())
 
@@ -274,6 +273,52 @@ object VodProviders {
         else { val sn = appCtx?.let { WebExtractor.sniffStream(it, iframeUrl) }; if (!sn.isNullOrBlank()) listOf(VodEpisode("sn", "Видео (ExoPlayer)", 1, 1, streamUrl = sn)) else listOf(VodEpisode("emb", "Плеер (WebView)", 1, 1, embedUrl = iframeUrl)) }
     }
 
+
+    private fun decodeSvFile(f: String): String {
+        val clean = f.replace("\\/", "/")
+        if (!clean.startsWith("#2")) return if (clean.startsWith("//")) "https:$clean" else clean
+        val b64 = clean.drop(2).replace(Regex("""//b2xvbG8=[A-Za-z0-9]{0,3}"""), "")
+        val dec = runCatching { String(java.util.Base64.getDecoder().decode(b64)) }.getOrNull() ?: return ""
+        return if (dec.startsWith("//")) "https:$dec" else dec
+    }
+
+    private fun extractSeasonvar(item: VodItem, html: String): VodDetails? = runCatching {
+        val plPath = Regex("""/playls2/[^'"]+""").find(html)?.value ?: return@runCatching null
+        val txt = NetClient.getText("http://seasonvar.ru$plPath", mapOf("Referer" to item.pageUrl)) ?: return@runCatching null
+        val arr = json.parseToJsonElement(txt) as? JsonArray ?: return@runCatching null
+        val eps = arr.mapIndexedNotNull { idx, el ->
+            val o = el as? JsonObject ?: return@mapIndexedNotNull null
+            val raw = o["file"]?.jsonPrimitive?.contentOrNull ?: return@mapIndexedNotNull null
+            val url = decodeSvFile(raw).takeIf { it.startsWith("http") } ?: return@mapIndexedNotNull null
+            val t = o["title"]?.jsonPrimitive?.contentOrNull?.replace(Regex("<[^>]+>"), "")?.trim()?.ifBlank { null } ?: "Серия ${idx + 1}"
+            VodEpisode("sv_$idx", t, 1, idx + 1, streamUrl = url)
+        }
+        if (eps.isEmpty()) null else VodDetails(item, "", listOf(VodTranslation("Seasonvar", eps)))
+    }.getOrNull()
+
+
+    private fun decodeSvFile(f: String): String {
+        val clean = f.replace("\\/", "/")
+        if (!clean.startsWith("#2")) return if (clean.startsWith("//")) "https:$clean" else clean
+        val b64 = clean.drop(2).replace(Regex("""//b2xvbG8=[A-Za-z0-9]{0,3}"""), "")
+        val dec = runCatching { String(java.util.Base64.getDecoder().decode(b64)) }.getOrNull() ?: return ""
+        return if (dec.startsWith("//")) "https:$dec" else dec
+    }
+
+    private fun extractSeasonvar(item: VodItem, html: String): VodDetails? = runCatching {
+        val plPath = Regex("""/playls2/[^'"]+""").find(html)?.value ?: return@runCatching null
+        val txt = NetClient.getText("http://seasonvar.ru$plPath", mapOf("Referer" to item.pageUrl)) ?: return@runCatching null
+        val arr = json.parseToJsonElement(txt) as? JsonArray ?: return@runCatching null
+        val eps = arr.mapIndexedNotNull { idx, el ->
+            val o = el as? JsonObject ?: return@mapIndexedNotNull null
+            val raw = o["file"]?.jsonPrimitive?.contentOrNull ?: return@mapIndexedNotNull null
+            val url = decodeSvFile(raw).takeIf { it.startsWith("http") } ?: return@mapIndexedNotNull null
+            val t = o["title"]?.jsonPrimitive?.contentOrNull?.replace(Regex("<[^>]+>"), "")?.trim()?.ifBlank { null } ?: "Серия ${idx + 1}"
+            VodEpisode("sv_$idx", t, 1, idx + 1, streamUrl = url)
+        }
+        if (eps.isEmpty()) null else VodDetails(item, "", listOf(VodTranslation("Seasonvar", eps)))
+    }.getOrNull()
+
     private suspend fun parseHtmlDetails(item: VodItem, allowCross: Boolean = true): VodDetails {
         if (item.serviceId == "filmix") {
             val fx = extractFilmixStreams(item)
@@ -283,6 +328,8 @@ object VodProviders {
         if (fetched != null) {
             val (pUrl, html) = fetched; val doc = Jsoup.parse(html, pUrl)
             val desc = doc.selectFirst("div.b-post__description_text, div.full-text, div.description, p.desc")?.text()?.trim().orEmpty()
+            if (item.serviceId == "seasonvar") extractSeasonvar(item, html)?.let { return it }
+            if (item.serviceId == "seasonvar") extractSeasonvar(item, html)?.let { return it }
             val rz = if (item.serviceId == "hdrezka") extractRezkaStreams(item, html, pUrl) else emptyList()
             if (rz.isNotEmpty()) return VodDetails(item, desc, rz)
                         if (item.serviceId == "uakino") {
@@ -303,7 +350,7 @@ object VodProviders {
             if (eps.isNotEmpty()) return VodDetails(item, desc, listOf(VodTranslation(item.serviceId.uppercase(), eps)))
         }
         if (allowCross) {
-            for (srv in defaultServices.filter { it.id in listOf("hdrezka", "eneyida", "uakino") && it.id != item.serviceId }) {
+            for (srv in defaultServices.filter { it.id in listOf("hdrezka", "eneyida", "uakino", "seasonvar") && it.id != item.serviceId }) {
                 val nrm = item.title.lowercase().trim()
                 val hit = search(srv, item.title).firstOrNull { it.title.lowercase().contains(nrm) || nrm.contains(it.title.lowercase()) } ?: continue
                 val d = if (srv.id == "anilibria") loadAnilibriaDetails(hit) else parseHtmlDetails(hit, allowCross = false)

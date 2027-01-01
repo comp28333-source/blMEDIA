@@ -55,8 +55,7 @@ object TmdbProvider {
         val ctry = o?.get("production_countries").arr()?.mapNotNull { it.obj()?.get("name").str() }?.joinToString(", ").orEmpty()
         val gen = o?.get("genres").arr()?.mapNotNull { it.obj()?.get("name").str() }?.joinToString(", ").orEmpty()
         val upd = item.copy(country = ctry.ifBlank { item.country }, genre = gen.ifBlank { item.genre })
-        val alloha = Balancers.allohaPlayers("", imdb, item.title)
         val cross = VodProviders.crossForTmdb(upd)
-        return VodDetails(upd, desc, (alloha + cross).distinctBy { it.name })
+        return VodDetails(upd, desc, cross.distinctBy { it.name })
     }
 }

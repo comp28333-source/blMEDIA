@@ -101,54 +101,6 @@ object Balancers {
         VodDetails(item, desc, out + bal)
     }.getOrNull()
 
-    fun allohaCatalog(catId: String, query: String? = null): List<VodItem> = runCatching {
-        val tok = "04941a9a3ca3ac16e2b4327347bbc1"
-        val url = if (!query.isNullOrBlank()) "https://api.alloha.tv/?token=$tok&name=${URLEncoder.encode(query, "UTF-8")}"
-        else when (catId) {
-            "series" -> "https://api.alloha.tv/?token=$tok&list=serial&order=date&page=1"
-            "anime" -> "https://api.alloha.tv/?token=$tok&list=anime&order=date&page=1"
-            else -> "https://api.alloha.tv/?token=$tok&list=movie&order=date&page=1"
-        }
-        val txt = NetClient.getText(url, mapOf("Accept" to "application/json")) ?: return@runCatching emptyList()
-        val rawData = json.parseToJsonElement(txt).obj()?.get("data")
-        val list = rawData.arr()?.mapNotNull { it.obj() } ?: listOfNotNull(rawData.obj())
-        list.mapNotNull { o ->
-            val name = o["name"].str().ifBlank { return@mapNotNull null }
-            val kp = o["id_kp"].str(); val imdb = o["id_imdb"].str()
-            val id = kp.ifBlank { imdb.ifBlank { name.hashCode().toString() } }
-            VodItem("alloha", id, name, o["original_name"].str(), o["poster"].str(),
-                o["year"].str(), o["country"].str(), o["genre"].str(), o["quality"].str().ifBlank { "HD" }, "Видео", "alloha:$kp:$imdb")
-        }
-    }.getOrDefault(emptyList())
-
-    fun allohaPlayers(kpId: String, imdbId: String, title: String): List<VodTranslation> = runCatching {
-        val tok = "04941a9a3ca3ac16e2b4327347bbc1"
-        val qs = listOfNotNull(kpId.takeIf { it.isNotBlank() && it != "0" }?.let { "kp=$it" },
-            "name=${URLEncoder.encode(title, "UTF-8")}", imdbId.takeIf { it.startsWith("tt") }?.let { "imdb=$it" })
-        for (q in qs) {
-            val txt = NetClient.getText("https://api.alloha.tv/?token=$tok&$q", mapOf("Accept" to "application/json")) ?: continue
-            val data = json.parseToJsonElement(txt).obj()?.get("data").obj() ?: continue
-            val out = mutableListOf<VodTranslation>()
-            data["seasons"].obj()?.forEach { (sk, sv) ->
-                val sNum = sk.filter { it.isDigit() }.toIntOrNull() ?: 1
-                val eps = sv.obj()?.get("episodes").obj()?.entries?.mapNotNull { (ek, ev) ->
-                    val eo = ev.obj() ?: return@mapNotNull null
-                    val eNum = ek.filter { it.isDigit() }.toIntOrNull() ?: 1
-                    val ifr = eo["iframe"].str().ifBlank { return@mapNotNull null }
-                    VodEpisode("s${sNum}e${eNum}", "Серия $eNum", sNum, eNum, embedUrl = ifr)
-                }?.sortedBy { it.episode } ?: emptyList()
-                if (eps.isNotEmpty()) out += VodTranslation("Сезон $sNum (Alloha)", eps)
-            }
-            if (out.isEmpty()) data["translation_iframe"].obj()?.values?.mapNotNull { it.obj() }?.forEach { t ->
-                val tr = t["name"].str().ifBlank { "Alloha" }
-                val ifr = t["iframe"].str().ifBlank { return@forEach }
-                out += VodTranslation(tr, listOf(VodEpisode("al_$tr", "Смотреть ($tr)", 1, 1, embedUrl = ifr)))
-            }
-            if (out.isEmpty()) data["iframe"].str().takeIf { it.startsWith("http") }?.let {
-                out += VodTranslation("Alloha", listOf(VodEpisode("al_def", "Смотреть", 1, 1, embedUrl = it)))
-            }
-            if (out.isNotEmpty()) return@runCatching out
-        }
-        emptyList()
-    }.getOrDefault(emptyList())
+    fun allohaCatalog(catId: String, query: String? = null): List<VodItem> = emptyList()
+    fun allohaPlayers(kpId: String, imdbId: String, title: String): List<VodTranslation> = emptyList()
 }
