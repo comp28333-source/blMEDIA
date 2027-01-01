@@ -43,6 +43,11 @@ fun WebViewEmbedPlayer(url: String, title: String, disableSniff: Boolean = false
                         }
                         return super.shouldInterceptRequest(v, r)
                     }
+                    override fun onPageFinished(v: WebView?, u: String?) {
+                        if (u?.contains("filmix", true) == true) {
+                            v?.evaluateJavascript("(function(){var s=document.createElement('style');s.innerHTML='header,.header,.breadcrumbs,.topmenu,.comments,.footer,.sidebar,#top{display:none!important;}';document.head.appendChild(s);var p=document.querySelector('.players,#player');if(p)p.scrollIntoView();})()", null)
+                        }
+                    }
                     override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?): Boolean {
                         val u = r?.url?.toString().orEmpty(); return !(u.startsWith("http://") || u.startsWith("https://"))
                     }

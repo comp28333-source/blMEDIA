@@ -135,8 +135,8 @@ object VodProviders {
         val doc = Jsoup.parse(html, base)
         doc.select("a[href^=/serial-]").distinctBy { it.attr("href") }.take(32).mapIndexedNotNull { idx, a ->
             val href = a.absUrl("href"); val sid = Regex("""serial-(\d+)""").find(href)?.groupValues?.get(1) ?: return@mapIndexedNotNull null
-            val t = (a.selectFirst(".pgs-sinfo-t, span, b")?.text()?.trim()?.ifBlank { null } ?: a.text().trim()).trimStart('/', ' ')
-            if (t.length < 2) return@mapIndexedNotNull null
+            val t = (a.selectFirst(".news-w, .pgs-sinfo-t, .film-name")?.text()?.trim()?.ifBlank { null } ?: a.parent()?.selectFirst(".news-w, .pgs-sinfo-t, a")?.text()?.trim()?.ifBlank { null } ?: a.ownText().trim().ifBlank { a.text().trim() }).trimStart('/', ' ')
+            if (t.length < 2 || Regex("""^\d+\s*(серия|сезон).*""", RegexOption.IGNORE_CASE).matches(t)) return@mapIndexedNotNull null
             VodItem("seasonvar", sid, t, "", "https://cdn.svstat.net/oblojka/$sid.jpg", "", "Мир", "Сериал", "HD", "Сериал", href)
         }
     }.getOrDefault(emptyList())
@@ -368,8 +368,8 @@ object VodProviders {
             val eps = direct.mapIndexed { i, u -> val qm = parseHlsQualities(u); VodEpisode("d_$i", "Поток ${i + 1}", 1, i + 1, streamUrl = qm["480p"] ?: u, qualities = qm) } + iframes.flatMap { extractIframeStreams(it, pUrl) }
             if (eps.isNotEmpty()) return VodDetails(item, desc, listOf(VodTranslation(item.serviceId.uppercase(), eps)))
         }
-        if (allowCross) {
-            for (srv in defaultServices.filter { it.id in listOf("hdrezka", "eneyida", "uakino", "seasonvar") && it.id != item.serviceId }) {
+        if (allowCross && item.mediaType != "Аниме" && item.serviceId !in listOf("kodik", "animelib", "anilibria", "animaunt")) {
+            for (srv in defaultServices.filter { it.id in listOf("eneyida", "uakino", "seasonvar") && it.id != item.serviceId }) {
                 val nrm = item.title.lowercase().trim()
                 val hit = search(srv, item.title).firstOrNull { it.title.lowercase().contains(nrm) || nrm.contains(it.title.lowercase()) } ?: continue
                 val d = if (srv.id == "anilibria") loadAnilibriaDetails(hit) else parseHtmlDetails(hit, allowCross = false)
@@ -439,9 +439,9 @@ object VodProviders {
                 }
             }
             item.pageUrl.startsWith("animelib:") -> loadAnilibria("https://aniliberty.top", item.title).firstOrNull()?.let { loadAnilibriaDetails(it) } ?: appCtx?.let { WebExtractor.sniffStream(it, "https://animelib.org/ru/anime/${item.pageUrl.split(":").getOrNull(2).orEmpty()}/watch") }?.let { VodDetails(item, "", listOf(VodTranslation("Animelib", listOf(VodEpisode("alw", "Смотреть", 1, 1, streamUrl = it))))) } ?: VodDetails(item, "Видео недоступно", emptyList())
-            item.serviceId == "animaunt" -> { val sn = appCtx?.let { WebExtractor.sniffStream(it, item.pageUrl) }; if (!sn.isNullOrBlank()) VodDetails(item, "", listOf(VodTranslation("Animaunt", listOf(VodEpisode("am0", "Смотреть", 1, 1, streamUrl = sn))))) else parseHtmlDetails(item) }
+            item.serviceId == "animaunt" -> { val sn = appCtx?.let { WebExtractor.sniffStream(it, item.pageUrl) }; if (!sn.isNullOrBlank()) VodDetails(item, "", listOf(VodTranslation("Animaunt", listOf(VodEpisode("am0", "Смотреть", 1, 1, streamUrl = sn))))) else { val sn = appCtx?.let { WebExtractor.sniffStream(it, item.pageUrl) }; if (!sn.isNullOrBlank()) VodDetails(item, "", listOf(VodTranslation("Animaunt", listOf(VodEpisode("am0", "Смотреть", 1, 1, streamUrl = sn))))) else VodDetails(item, "", listOf(VodTranslation("Animaunt (плеер)", listOf(VodEpisode("amw", "Открыть плеер", 1, 1, embedUrl = item.pageUrl))))) } }
             item.serviceId == "anilibria" -> loadAnilibriaDetails(item) ?: VodDetails(item)
-            item.serviceId == "kodik" -> loadAnilibria("https://aniliberty.top", item.title).firstOrNull()?.let { loadAnilibriaDetails(it) } ?: parseHtmlDetails(item)
+            item.serviceId == "kodik" -> { val nrm = item.title.lowercase(); val hit = loadAnilibria("https://aniliberty.top", item.title).firstOrNull { it.title.lowercase().contains(nrm) || nrm.contains(it.title.lowercase()) }; hit?.let { loadAnilibriaDetails(it) } ?: VodDetails(item, "Аниме не найдено на AniLiberty. Попробуйте поиск в Animelib.", emptyList()) }
             else -> parseHtmlDetails(item)
         }
     }

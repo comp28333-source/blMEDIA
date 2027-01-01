@@ -32,7 +32,15 @@ object NetClient {
             return sys ?: throw java.net.UnknownHostException(hostname)
         }
     }
-    val http: OkHttpClient = OkHttpClient.Builder().dns(smartDns).connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
+    private val jarMap = java.util.concurrent.ConcurrentHashMap<String, List<Cookie>>()
+    private val memJar = object : CookieJar {
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            val m = jarMap[url.host].orEmpty().associateBy { it.name }.toMutableMap()
+            cookies.forEach { m[it.name] = it }; jarMap[url.host] = m.values.toList()
+        }
+        override fun loadForRequest(url: HttpUrl): List<Cookie> = jarMap[url.host].orEmpty()
+    }
+    val http: OkHttpClient = OkHttpClient.Builder().cookieJar(memJar).dns(smartDns).connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true).followSslRedirects(true).retryOnConnectionFailure(true).build()
     val mediaHttp: OkHttpClient = http.newBuilder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
         .sslSocketFactory(ssl.socketFactory, tm).hostnameVerifier { _, _ -> true }.build()

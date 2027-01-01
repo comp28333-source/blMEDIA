@@ -54,8 +54,10 @@ object TmdbProvider {
         val imdb = o?.get("external_ids").obj()?.get("imdb_id").str()
         val ctry = o?.get("production_countries").arr()?.mapNotNull { it.obj()?.get("name").str() }?.joinToString(", ").orEmpty()
         val gen = o?.get("genres").arr()?.mapNotNull { it.obj()?.get("name").str() }?.joinToString(", ").orEmpty()
+        val uk = apiGet("/$mt/$id?language=uk-UA", key)?.get("title").str().ifBlank { apiGet("/$mt/$id?language=uk-UA", key)?.get("name").str() }
         val upd = item.copy(country = ctry.ifBlank { item.country }, genre = gen.ifBlank { item.genre })
-        val cross = VodProviders.crossForTmdb(upd)
+        val ukItem = if (uk.isNotBlank()) upd.copy(title = uk) else upd
+        val cross = VodProviders.crossForTmdb(upd).ifEmpty { VodProviders.crossForTmdb(ukItem) }
         return VodDetails(upd, desc, cross.distinctBy { it.name })
     }
 }
