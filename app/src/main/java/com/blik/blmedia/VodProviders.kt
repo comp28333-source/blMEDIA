@@ -249,6 +249,24 @@ object VodProviders {
         }
     }
 
+    fun parseHlsPublic(u: String) = parseHlsQualities(u)
+    private fun parseHlsQualities(masterUrl: String): Map<String, String> {
+        if (!masterUrl.contains(".m3u8", true)) return emptyMap()
+        val txt = NetClient.getText(masterUrl) ?: return emptyMap()
+        if (!txt.contains("#EXT-X-STREAM-INF")) return emptyMap()
+        val res = linkedMapOf<String, String>()
+        val lines = txt.lines()
+        for (i in lines.indices) {
+            if (lines[i].startsWith("#EXT-X-STREAM-INF")) {
+                val h = Regex("""RESOLUTION=\d+x(\d+)""").find(lines[i])?.groupValues?.get(1) ?: continue
+                val sub = lines.getOrNull(i + 1)?.trim()?.takeIf { it.isNotBlank() && !it.startsWith("#") } ?: continue
+                val u = runCatching { java.net.URI(masterUrl).resolve(sub).toString() }.getOrNull() ?: continue
+                res["${h}p"] = u
+            }
+        }
+        return res
+    }
+
     private suspend fun extractIframeStreams(iframeUrl: String, ref: String): List<VodEpisode> {
         val h = NetClient.getText(iframeUrl, mapOf("Referer" to ref)) ?: return listOf(VodEpisode("emb", "Плеер (WebView)", 1, 1, embedUrl = iframeUrl))
         val found = streamRe.findAll(h).map { it.value.replace("\\/", "/") }.distinct().take(6).toList()
