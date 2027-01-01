@@ -46,10 +46,13 @@ fun VodPosterCard(item: VodItem, modifier: Modifier = Modifier, onClick: () -> U
 
 @Composable
 fun HomeTile(icon: ImageVector, title: String, subtitle: String = "", bg: Color = BlTile, imgRes: Int? = null, onClick: () -> Unit) {
-    Box(Modifier.aspectRatio(1.08f).clip(RoundedCornerShape(16.dp)).background(Brush.linearGradient(listOf(bg, Color(0xFF0F3B5F)))).border(1.dp, Color(0x3300E5FF), RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(10.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = Modifier.fillMaxSize()) {
-            if (imgRes != null) Image(painterResource(imgRes), contentDescription = title, contentScale = ContentScale.Fit, modifier = Modifier.weight(1f).fillMaxWidth().padding(4.dp))
-            else Icon(icon, null, tint = Color(0xFFE1F5FE), modifier = Modifier.size(44.dp))
+    Box(Modifier.aspectRatio(1.08f).clip(RoundedCornerShape(16.dp)).background(Brush.linearGradient(listOf(bg, Color(0xFF0F3B5F)))).border(1.dp, Color(0x3300E5FF), RoundedCornerShape(16.dp)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        if (imgRes != null) {
+            Image(painterResource(imgRes), contentDescription = title, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(4.dp))
+            if (subtitle.isNotBlank()) Text(subtitle, color = Color(0xFFD6EAF8), style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                modifier = Modifier.align(Alignment.BottomCenter).background(Color(0x9909131F), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+        } else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = Modifier.fillMaxSize().padding(10.dp)) {
+            Icon(icon, null, tint = Color(0xFFE1F5FE), modifier = Modifier.size(44.dp))
             Spacer(Modifier.height(6.dp))
             Text(title, color = Color(0xFFE1F5FE), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotBlank()) Text(subtitle, color = Color(0xFFB3E5FC), style = MaterialTheme.typography.labelSmall, maxLines = 1)
@@ -75,7 +78,7 @@ fun HomeGridScreen(services: List<VodService>, onMoveService: (String, Int) -> U
             item { HomeTile(Icons.Default.Bookmarks, "ИЗБРАННОЕ", "", BlTile, null, onOpenFav) }
             item { HomeTile(Icons.Default.LiveTv, "IPTV ТВ", "Каналы и M3U", Color(0xFF1565C0), R.drawable.tile_iptv, onOpenIptv) }
             items(pinned, key = { it.id }) { s ->
-                val res = when (s.id) { "filmix" -> R.drawable.tile_filmix; "hdrezka" -> R.drawable.tile_hdrezka; else -> null }
+                val res = when (s.id) { "filmix" -> R.drawable.tile_filmix; "hdrezka" -> R.drawable.tile_hdrezka; "anilibria" -> R.drawable.tile_anilibria; "eneyida" -> R.drawable.tile_eneyda; "seasonvar" -> R.drawable.tile_seasonvar; "uakino" -> R.drawable.tile_uakino; else -> null }
                 var dx by remember { mutableFloatStateOf(0f) }
                 Box(Modifier.pointerInput(s.id, pinned.size) {
                     detectDragGesturesAfterLongPress(onDragStart = { editMode = true; dx = 0f }, onDragEnd = { dx = 0f }) { ch, drag ->
