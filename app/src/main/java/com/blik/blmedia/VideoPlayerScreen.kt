@@ -81,7 +81,10 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
     var disableSniff by remember(curKey) { mutableStateOf(false) }
     var forceWeb by remember(curKey) { mutableStateOf(false) }
     var curQual by remember(curKey) { mutableStateOf(defQual) }
-    val qMap = curItem?.qualities?.ifEmpty { null } ?: req.qualities
+    var resumeSeekMs by remember(curKey) { mutableLongStateOf(0L) }
+    var sniffQ by remember(webStream) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(webStream) { if (!webStream.isNullOrBlank()) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sniffQ = VodProviders.parseHlsPublic(webStream!!) } }
+    val qMap = sniffQ.ifEmpty { curItem?.qualities?.ifEmpty { null } ?: req.qualities }
     val playUrl = webStream ?: qMap[curQual] ?: curItem?.streamUrl?.ifBlank { null } ?: req.streamUrl
     val embedUrl = curItem?.embedUrl?.ifBlank { null } ?: req.embedUrl
     val curTitle = curItem?.title ?: req.title
@@ -142,7 +145,7 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
         val mw = if (mh == Int.MAX_VALUE) Int.MAX_VALUE else mh * 16 / 9
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setMaxVideoSize(mw, mh).build()
         player.setMediaItem(MediaItem.fromUri(cleanUrl)); audioFx.attach(player.audioSessionId); player.prepare()
-        val saved = vm.getSavedPos(curKey); if (saved > 3000L) player.seekTo(saved)
+        val targetSeek = if (resumeSeekMs > 1000L) resumeSeekMs else vm.getSavedPos(curKey); resumeSeekMs = 0L; if (targetSeek > 3000L) player.seekTo(targetSeek)
     }
     DisposableEffect(player) {
         val lst = object : Player.Listener {
@@ -269,10 +272,13 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
                 val opts = if (qMap.isNotEmpty()) qMap.keys.toList() else listOf("360p", "480p", "720p", "1080p", "Авто")
                 opts.forEach { q ->
                     TextButton(onClick = {
-                        curQual = q; showQualDlg = false
-                        val mh = when (q) { "360p" -> 360; "480p" -> 480; "720p" -> 720; else -> Int.MAX_VALUE }
-                        val mw = if (mh == Int.MAX_VALUE) Int.MAX_VALUE else mh * 16 / 9
-                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setMaxVideoSize(mw, mh).build()
+                        resumeSeekMs = player.currentPosition; curQual = q; showQualDlg = false
+                        val vg = player.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
+                        val tgtH = q.filter { it.isDigit() }.toIntOrNull()
+                        if (qMap.isEmpty() && vg != null && tgtH != null) {
+                            val idx = (0 until vg.length).minByOrNull { kotlin.math.abs(vg.getTrackFormat(it).height - tgtH) } ?: 0
+                            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(vg.mediaTrackGroup, idx)).build()
+                        } else if (q == "Авто") player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).clearVideoSizeConstraints().build()
                     }, modifier = Modifier.fillMaxWidth()) { Text(if (q == curQual) "✓ $q" else q) }
                 }
             }

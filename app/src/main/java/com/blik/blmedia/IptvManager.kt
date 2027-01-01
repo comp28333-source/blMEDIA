@@ -102,29 +102,6 @@ object IptvManager {
         }
         if (all.isEmpty()) seedFallbackChannels(playlistId) else all
     }
-    private val builtIn2Feeds = listOf(
-        "Украинские 🇺🇦" to "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_ukraine.m3u8",
-        "Русские 🇷🇺" to "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_russia.m3u8",
-        "Кино 🎬" to "https://iptv-org.github.io/iptv/languages/rus.m3u",
-        "Кино 🎬" to "https://iptv-org.github.io/iptv/languages/ukr.m3u",
-        "Музыка 🎵" to "https://iptv-org.github.io/iptv/categories/music.m3u",
-        "Релакс 🌿" to "https://iptv-org.github.io/iptv/categories/relax.m3u"
-    )
-    suspend fun fetchBuiltIn2Playlist(playlistId: Long): List<IptvChannel> = withContext(Dispatchers.IO) {
-        val seen = HashSet<String>(); val all = mutableListOf<IptvChannel>()
-        for ((cat, url) in builtIn2Feeds) {
-            val txt = NetClient.getText(url) ?: continue
-            for (ch in parseM3u(txt, playlistId, forceGroup = cat).take(180)) {
-                if (ch.name.contains("megogo", true) || ch.streamUrl.contains("megogo", true)) continue
-                val finalCat = if (cat == "Кино 🎬") {
-                    if (Regex("кино|фильм|фільм|cinema|tv1000|vip|комед|боевик|сериал|movie|иллюз|дом кино").containsMatchIn(ch.name.lowercase())) "Кино 🎬" else continue
-                } else if (cat in listOf("Музыка 🎵", "Релакс 🌿")) cat else smartCat(ch.name, cat)
-                if (seen.add(ch.streamUrl)) all += ch.copy(groupTitle = finalCat)
-            }
-        }
-        if (all.isEmpty()) seedFallbackChannels(playlistId) else all
-    }
-
     suspend fun fetchFromUrl(url: String, playlistId: Long) = withContext(Dispatchers.IO) { NetClient.getText(url)?.let { parseM3u(it, playlistId) } ?: emptyList() }
     suspend fun checkStreamAlive(url: String): ChannelStatus = withContext(Dispatchers.IO) {
         val clean = url.substringBefore("|")

@@ -8,6 +8,8 @@ import java.net.URLEncoder
 
 object VodProviders {
     private var appCtx: android.content.Context? = null
+    var tmdbEnabled = true
+    var tmdbKey = "6929bf92b3a82a595007cff227dd8d7e"
     fun init(ctx: android.content.Context) { appCtx = ctx.applicationContext }
     private suspend fun fetchSmart(url: String): String? {
         val ck = WebExtractor.getCookie(url); val h = NetClient.getText(url, if (ck.isNotBlank()) mapOf("Cookie" to ck) else emptyMap())
@@ -18,6 +20,7 @@ object VodProviders {
     private val yearRe = Regex("""\b(19\d{2}|20[0-3]\d)\b""")
 
     val defaultServices = listOf(
+        VodService("tmdb", "TMDB", "https://api.themoviedb.org/3", "RU/UA", true, true, 0, "Каталог themoviedb.org (API Key)"),
         VodService("alloha", "ALLOHA", "https://api.alloha.tv", "RU/UA", true, true, 1, "Фильмы, сериалы, аниме, дорамы"),
         VodService("filmix", "FILMIX", "https://filmix.my", "RU", true, true, 2, "Каталог Filmix + Alloha"),
         VodService("eneyida", "ENEYIDA(UA)", "https://eneyida.tv", "UA", true, true, 3, "Фільми, серіали, мультфільми, аніме"),
@@ -37,6 +40,7 @@ object VodProviders {
             VodCategory("series", "Сериалы (TV)", "tv", 0xFF5E35B1),
             VodCategory("anime", "Онгоинги", "ongoing", 0xFFD81B60)
         )
+        "tmdb" -> listOf(VodCategory("all", "Популярное", "", 0xFF546E7A), VodCategory("films", "Фильмы", "films", 0xFF0D5AA7), VodCategory("series", "Сериалы", "series", 0xFF5E35B1), VodCategory("cartoons", "Мультфильмы", "cartoons", 0xFF00897B), VodCategory("anime", "Аниме", "anime", 0xFFD81B60), VodCategory("doramy", "Дорамы", "doramy", 0xFF8E24AA))
         "alloha" -> listOf(
             VodCategory("films", "Фильмы", "movie", 0xFF0D5AA7),
             VodCategory("series", "Сериалы", "serial", 0xFF5E35B1),
@@ -231,7 +235,7 @@ object VodProviders {
                         val uAj = "$base/ajax/get_cdn_series/?t=${System.currentTimeMillis()}"
                         val r = NetClient.postForm(uAj, mapOf("id" to id, "translator_id" to tid, "season" to "$sNum", "episode" to "$eNum", "action" to "get_stream"), buildMap { put("Referer", pageUrl); put("X-Requested-With", "XMLHttpRequest"); val ck = WebExtractor.getCookie(pageUrl); if (ck.isNotBlank()) put("Cookie", ck) })?.takeIf { it.contains("url") } ?: appCtx?.let { WebExtractor.postInWebView(it, pageUrl, uAj, body) }
                         val u = r?.let { runCatching { json.parseToJsonElement(it).jsonObject["url"]?.jsonPrimitive?.contentOrNull }.getOrNull() }.orEmpty()
-                        decodeRezka(u).lastOrNull()?.copy(id = "s${sNum}e${eNum}", title = "Сезон $sNum • Серия $eNum", season = sNum, episode = eNum)
+                        decodeRezka(u).let { qs -> qs.lastOrNull()?.copy(id = "s${sNum}e${eNum}", title = "Сезон $sNum • Серия $eNum", season = sNum, episode = eNum, qualities = qs.associate { it.quality to it.streamUrl }) }
                     }
                 }.awaitAll().filterNotNull()
                 if (eps.isNotEmpty()) VodTranslation(tname, eps) else null
@@ -248,7 +252,7 @@ object VodProviders {
     private suspend fun extractIframeStreams(iframeUrl: String, ref: String): List<VodEpisode> {
         val h = NetClient.getText(iframeUrl, mapOf("Referer" to ref)) ?: return listOf(VodEpisode("emb", "Плеер (WebView)", 1, 1, embedUrl = iframeUrl))
         val found = streamRe.findAll(h).map { it.value.replace("\\/", "/") }.distinct().take(6).toList()
-        return if (found.isNotEmpty()) found.mapIndexed { i, u -> VodEpisode("st_$i", "Видео ${i + 1}", 1, i + 1, streamUrl = u) }
+        return if (found.isNotEmpty()) found.mapIndexed { i, u -> val qm = parseHlsQualities(u); VodEpisode("st_$i", "Видео ${i + 1}", 1, i + 1, streamUrl = qm["480p"] ?: u, qualities = qm) }
         else { val sn = appCtx?.let { WebExtractor.sniffStream(it, iframeUrl) }; if (!sn.isNullOrBlank()) listOf(VodEpisode("sn", "Видео (ExoPlayer)", 1, 1, streamUrl = sn)) else listOf(VodEpisode("emb", "Плеер (WebView)", 1, 1, embedUrl = iframeUrl)) }
     }
 
@@ -277,7 +281,7 @@ object VodProviders {
                 val f = if (s.startsWith("//")) "https:$s" else s
                 if (f.startsWith("http") && !f.contains("google") && !f.contains("youtube.com/embed")) f else null
             }.distinct().take(4)
-            val eps = direct.mapIndexed { i, u -> VodEpisode("d_$i", "Поток ${i + 1}", 1, i + 1, streamUrl = u) } + iframes.flatMap { extractIframeStreams(it, pUrl) }
+            val eps = direct.mapIndexed { i, u -> val qm = parseHlsQualities(u); VodEpisode("d_$i", "Поток ${i + 1}", 1, i + 1, streamUrl = qm["480p"] ?: u, qualities = qm) } + iframes.flatMap { extractIframeStreams(it, pUrl) }
             if (eps.isNotEmpty()) return VodDetails(item, desc, listOf(VodTranslation(item.serviceId.uppercase(), eps)))
         }
         if (allowCross) {
@@ -296,6 +300,7 @@ object VodProviders {
 
     suspend fun loadCatalog(service: VodService, catId: String) = withContext(Dispatchers.IO) {
         when (service.id) {
+            "tmdb" -> if (tmdbEnabled) TmdbProvider.catalog(tmdbKey, catId) else emptyList()
             "alloha" -> Balancers.allohaCatalog(catId)
             "seasonvar" -> loadSeasonvar(service.baseUrl, null)
             "filmix" -> Balancers.filmixCatalog(catId).ifEmpty { parseHtmlCatalog(service, categoryPath(service, catId)) }
@@ -312,6 +317,7 @@ object VodProviders {
     suspend fun search(service: VodService, query: String) = withContext(Dispatchers.IO) {
         val q = URLEncoder.encode(query, "UTF-8")
         when (service.id) {
+            "tmdb" -> if (tmdbEnabled) TmdbProvider.catalog(tmdbKey, "all", query) else emptyList()
             "alloha" -> Balancers.allohaCatalog("all", query)
             "seasonvar" -> loadSeasonvar(service.baseUrl, query)
             "filmix" -> Balancers.filmixCatalog("all", query).ifEmpty { parseHtmlCatalog(service, "${service.baseUrl.trimEnd('/')}/search/$q") }
@@ -323,8 +329,10 @@ object VodProviders {
         }
     }
 
+    suspend fun crossForTmdb(item: VodItem): List<VodTranslation> = parseHtmlDetails(item, allowCross = true).translations
     suspend fun loadDetails(item: VodItem): VodDetails = withContext(Dispatchers.IO) {
         when {
+            item.pageUrl.startsWith("tmdb:") -> TmdbProvider.details(tmdbKey, item)
             item.pageUrl.startsWith("alloha:") -> {
                 val ps = item.pageUrl.split(":")
                 VodDetails(item, "", Balancers.allohaPlayers(ps.getOrNull(1).orEmpty(), ps.getOrNull(2).orEmpty(), item.title))

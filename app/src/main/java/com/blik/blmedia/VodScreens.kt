@@ -165,8 +165,12 @@ fun DetailsScreen(vm: MainViewModel, onBack: () -> Unit) {
     var tab by remember { mutableIntStateOf(1) }
     var selectedTrans by remember(d.item.id) { mutableStateOf<VodTranslation?>(null) }
     var dlEp by remember { mutableStateOf<VodEpisode?>(null) }
+    var playPick by remember { mutableStateOf<Triple<VodTranslation, Int, VodEpisode>?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val defQual by vm.defaultQuality.collectAsState()
+    val tmdbOn by vm.tmdbEnabled.collectAsState()
+    val tmdbK by vm.tmdbKey.collectAsState()
+    var tmdbInput by remember(tmdbK) { mutableStateOf(tmdbK) }
 
     Column(Modifier.fillMaxSize().background(Color(0xFF0D1118))) {
         Row(Modifier.fillMaxWidth().background(BlBlue).padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -206,7 +210,7 @@ fun DetailsScreen(vm: MainViewModel, onBack: () -> Unit) {
             items(d.translations) { tr ->
                 ListItem(leadingContent = { Icon(Icons.Default.Folder, null, tint = Color(0xFF4F829D), modifier = Modifier.size(34.dp)) },
                     headlineContent = { Text(d.item.title, fontWeight = FontWeight.Medium) },
-                    supportingContent = { Text("${tr.name} (${tr.episodes.size})") }, trailingContent = { if (tr.episodes.size == 1 && tr.episodes.first().streamUrl.isNotBlank()) IconButton(onClick = { dlEp = tr.episodes.first() }) { Icon(Icons.Default.Download, null, tint = Color(0xFF00B8FF)) } },
+                    supportingContent = { Text("${tr.name} (${tr.episodes.size})") }, trailingContent = { val ep0 = tr.episodes.firstOrNull(); if (tr.episodes.size == 1 && ep0 != null) Row { if (ep0.qualities.isNotEmpty()) TextButton(onClick = { playPick = Triple(tr, 0, ep0) }) { Text(defQual, color = Color(0xFF00E5FF)) }; if (ep0.streamUrl.isNotBlank()) IconButton(onClick = { dlEp = ep0 }) { Icon(Icons.Default.Download, null, tint = Color(0xFF00B8FF)) } } },
                     modifier = Modifier.clickable { if (tr.episodes.size == 1) vm.playVod(d.item, tr, 0) else selectedTrans = tr })
                 HorizontalDivider()
             }
@@ -216,11 +220,16 @@ fun DetailsScreen(vm: MainViewModel, onBack: () -> Unit) {
             LazyColumn {
                 itemsIndexed(selectedTrans!!.episodes) { idx, ep ->
                     ListItem(leadingContent = { Icon(Icons.Default.PlayCircleOutline, null, tint = BlBlue) },
-                        headlineContent = { Text(ep.title) }, trailingContent = { if (ep.streamUrl.isNotBlank()) IconButton(onClick = { dlEp = ep }) { Icon(Icons.Default.Download, null, tint = Color(0xFF00B8FF)) } }, modifier = Modifier.clickable { vm.playVod(d.item, selectedTrans!!, idx) })
+                        headlineContent = { Text(ep.title) }, trailingContent = { Row { if (ep.qualities.isNotEmpty()) TextButton(onClick = { playPick = Triple(selectedTrans!!, idx, ep) }) { Text(defQual, color = Color(0xFF00E5FF)) }; if (ep.streamUrl.isNotBlank()) IconButton(onClick = { dlEp = ep }) { Icon(Icons.Default.Download, null, tint = Color(0xFF00B8FF)) } } }, modifier = Modifier.clickable { vm.playVod(d.item, selectedTrans!!, idx) })
                     HorizontalDivider()
                 }
             }
         }
+    }
+    playPick?.let { (tr, idx, ep) ->
+        AlertDialog(onDismissRequest = { playPick = null }, title = { Text("Смотреть в качестве:") }, text = {
+            Column { ep.qualities.forEach { (q, _) -> TextButton(onClick = { vm.setDefaultQuality(q); vm.playVod(d.item, tr, idx); playPick = null }, modifier = Modifier.fillMaxWidth()) { Text("▶ $q") } } }
+        }, confirmButton = { TextButton(onClick = { playPick = null }) { Text("Закрыть") } })
     }
     dlEp?.let { ep ->
         val qMap = ep.qualities.ifEmpty { mapOf(defQual to ep.streamUrl) }
@@ -236,6 +245,9 @@ fun SettingsScreen(vm: MainViewModel) {
     val orient by vm.defaultOrientation.collectAsState()
     val appOrient by vm.appOrientation.collectAsState()
     val defQual by vm.defaultQuality.collectAsState()
+    val tmdbOn by vm.tmdbEnabled.collectAsState()
+    val tmdbK by vm.tmdbKey.collectAsState()
+    var tmdbInput by remember(tmdbK) { mutableStateOf(tmdbK) }
     val srvUrl by vm.serverUrl.collectAsState()
     var editService by remember { mutableStateOf<VodService?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -255,6 +267,20 @@ fun SettingsScreen(vm: MainViewModel) {
                     WebExtractor.clearCookies(); cacheMb = 0.0
                     android.widget.Toast.makeText(ctx, "Кэш очищен", android.widget.Toast.LENGTH_SHORT).show()
                 }) { Text("Очистить кэш") }
+            }
+            HorizontalDivider()
+        }
+                item {
+            Column(Modifier.padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("TMDB (THEMOVIEDB.ORG)", color = Color.White, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                    Switch(checked = tmdbOn, onCheckedChange = { vm.setTmdb(it, tmdbInput) })
+                }
+                if (tmdbOn) {
+                    OutlinedTextField(tmdbInput, { tmdbInput = it }, label = { Text("TMDB API Key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(6.dp))
+                    Button(onClick = { vm.setTmdb(true, tmdbInput); android.widget.Toast.makeText(ctx, "TMDB ключ сохранён", android.widget.Toast.LENGTH_SHORT).show() }) { Text("Сохранить API Key") }
+                }
             }
             HorizontalDivider()
         }

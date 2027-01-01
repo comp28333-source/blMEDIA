@@ -20,6 +20,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val defaultOrientation = MutableStateFlow(OrientationMode.LANDSCAPE)
     val appOrientation = MutableStateFlow(OrientationMode.AUTO)
     val defaultQuality = MutableStateFlow("480p")
+    val tmdbEnabled = MutableStateFlow(true)
+    val tmdbKey = MutableStateFlow("6929bf92b3a82a595007cff227dd8d7e")
     val serverUrl = MutableStateFlow("")
     val iptvGridMode = MutableStateFlow(true)
     val iptvCardSize = MutableStateFlow(0)
@@ -46,18 +48,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val saved = db.getSetting("vod_services")
-                if (saved.isNotBlank() && db.getSetting("services_ver") == "2") {
+                if (saved.isNotBlank() && db.getSetting("services_ver") == "3") {
                     val oldMap = json.decodeFromString<List<VodService>>(saved).associateBy { it.id }
                     services.value = VodProviders.defaultServices.map { def ->
                         oldMap[def.id]?.let { o -> def.copy(enabled = o.enabled, pinnedOnHome = o.pinnedOnHome) } ?: def
                     }
                 } else {
-                    db.setSetting("services_ver", "2")
+                    db.setSetting("services_ver", "3")
                     db.setSetting("vod_services", json.encodeToString(VodProviders.defaultServices))
                 }
             }
             val orient = db.getSetting("orientation", "LANDSCAPE")
             defaultQuality.value = db.getSetting("default_quality", "480p")
+            tmdbEnabled.value = db.getSetting("tmdb_enabled", "1") == "1"
+            tmdbKey.value = db.getSetting("tmdb_key", "6929bf92b3a82a595007cff227dd8d7e")
+            VodProviders.tmdbEnabled = tmdbEnabled.value; VodProviders.tmdbKey = tmdbKey.value
             appOrientation.value = runCatching { OrientationMode.valueOf(db.getSetting("app_orientation", "AUTO")) }.getOrDefault(OrientationMode.AUTO)
             defaultOrientation.value = runCatching { OrientationMode.valueOf(orient) }.getOrDefault(OrientationMode.LANDSCAPE)
             serverUrl.value = db.getSetting("server_url", "https://blik.lol/iptv.m3u")
@@ -88,14 +93,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val first = pls.firstOrNull { it.id == savedPl }?.id ?: pls.first().id
             selectedPlaylistId.value = first
             channels.value = db.getChannels(first); refreshMyUrls()
-                        if (pls.none { it.url == "builtin_2" }) {
-                val id2 = db.upsertPlaylist(IptvPlaylist(0, "★ Сборный UA/RU/Кино/Релакс", "builtin_2", isBuiltIn = true, autoUpdate = true))
-                db.replacePlaylistChannels(id2, IptvManager.seedFallbackChannels(id2))
-                pls = db.getPlaylists(); playlists.value = pls; syncBuiltIn(id2)
+                        pls.filter { it.url == "builtin_2" }.forEach { db.deletePlaylist(it.id) }; pls = db.getPlaylists(); playlists.value = pls
+            pls.firstOrNull { it.isBuiltIn && it.autoUpdate }?.let {
+                if (db.getSetting("builtin_ver") != "4" || System.currentTimeMillis() - it.lastUpdated > 6 * 3600_000L) { db.setSetting("builtin_ver", "4"); syncBuiltIn(it.id) }
             }
-            pls.filter { it.isBuiltIn && it.autoUpdate }.forEach {
-                if (db.getSetting("builtin_ver") != "4" || System.currentTimeMillis() - it.lastUpdated > 6 * 3600_000L) syncBuiltIn(it.id)
-            }; db.setSetting("builtin_ver", "4")
         }
     }
 
@@ -107,8 +108,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun syncBuiltIn(playlistId: Long) {
         viewModelScope.launch(Dispatchers.IO) {
-            val is2 = playlists.value.firstOrNull { it.id == playlistId }?.url == "builtin_2"
-            val fresh = if (is2) IptvManager.fetchBuiltIn2Playlist(playlistId) else IptvManager.fetchBuiltInPlaylist(playlistId)
+            val fresh = IptvManager.fetchBuiltInPlaylist(playlistId)
             db.replacePlaylistChannels(playlistId, fresh)
             playlists.value.firstOrNull { it.id == playlistId }?.let {
                 db.upsertPlaylist(it.copy(lastUpdated = System.currentTimeMillis()))
@@ -189,6 +189,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleServicePinned(id: String) = saveServices(services.value.map { if (it.id == id) it.copy(pinnedOnHome = !it.pinnedOnHome) else it })
     fun updateServiceUrl(id: String, url: String) = saveServices(services.value.map { if (it.id == id) it.copy(baseUrl = url.trim()) else it })
     fun resetServices() = saveServices(VodProviders.defaultServices)
+        fun setTmdb(enabled: Boolean, key: String) {
+        tmdbEnabled.value = enabled; tmdbKey.value = key.trim()
+        VodProviders.tmdbEnabled = enabled; VodProviders.tmdbKey = key.trim()
+        viewModelScope.launch(Dispatchers.IO) { db.setSetting("tmdb_enabled", if (enabled) "1" else "0"); db.setSetting("tmdb_key", key.trim()) }
+        saveServices(services.value.map { if (it.id == "tmdb") it.copy(enabled = enabled) else it })
+    }
     fun setDefaultQuality(q: String) { defaultQuality.value = q; viewModelScope.launch(Dispatchers.IO) { db.setSetting("default_quality", q) } }
     fun setAppOrientation(m: OrientationMode) { appOrientation.value = m; viewModelScope.launch(Dispatchers.IO) { db.setSetting("app_orientation", m.name) } }
     fun setOrientation(mode: OrientationMode) {
@@ -196,15 +202,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) { db.setSetting("orientation", mode.name) }
     }
     
-        fun enableBuiltIn2() = viewModelScope.launch(Dispatchers.IO) {
-        var b = db.getPlaylists().firstOrNull { it.url == "builtin_2" }
-        if (b == null) {
-            val id = db.upsertPlaylist(IptvPlaylist(0, "★ Сборный UA/RU/Кино/Релакс", "builtin_2", isBuiltIn = true, autoUpdate = true))
-            b = db.getPlaylists().first { it.id == id }; syncBuiltIn(id)
-        }
-        playlists.value = db.getPlaylists(); selectPlaylist(b.id)
-    }
-    fun enableBuiltInPlaylist() {
+        fun enableBuiltInPlaylist() {
         viewModelScope.launch(Dispatchers.IO) {
             var b = db.getPlaylists().firstOrNull { it.isBuiltIn }
             if (b == null) {
