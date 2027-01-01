@@ -102,6 +102,7 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
                             trailingIcon = { if (!p.isBuiltIn && p.url != "my_playlist") IconButton(onClick = { vm.deletePlaylist(p.id) }) { Icon(Icons.Default.Delete, null) } })
                     }
                     HorizontalDivider()
+                    DropdownMenuItem(text = { Text("🌐 Загрузить с сервера blik.lol") }, onClick = { vm.syncServerPlaylist(); showPlMenu = false })
                     DropdownMenuItem(text = { Text("★ МОЙ ПЛЕЙЛИСТ") }, onClick = { vm.openMyPlaylist(); showPlMenu = false })
                     DropdownMenuItem(text = { Text("💾 Сохранить M3U в файл...") }, onClick = { showPlMenu = false; saveM3u.launch("${curPl?.name ?: "playlist"}.m3u") })
                     DropdownMenuItem(text = { Text("★ Включить встроенный blMEDIA ТВ") }, onClick = { vm.enableBuiltInPlaylist(); showPlMenu = false })
@@ -123,6 +124,7 @@ fun IptvScreen(vm: MainViewModel, onBackHome: () -> Unit) {
                     DropdownMenuItem(text = { Text("Размер карточек") }, onClick = { showMore = false; vm.cycleIptvCardSize() })
                     DropdownMenuItem(text = { Text(if (gridMode) "Вид: Список" else "Вид: Сетка") }, onClick = { showMore = false; vm.toggleIptvGrid() })
                     DropdownMenuItem(text = { Text(if (byCat) "Отключить категории" else "По категориям") }, onClick = { showMore = false; vm.toggleIptvCat() })
+                    DropdownMenuItem(text = { Text("🌐 Загрузить с сервера blik.lol") }, onClick = { showMore = false; vm.syncServerPlaylist() })
                     DropdownMenuItem(text = { Text("Обновить плейлист") }, onClick = { showMore = false; curPl?.let { if (it.isBuiltIn) vm.syncBuiltIn(it.id) else vm.syncPlaylist(it) } })
                     DropdownMenuItem(text = { Text("Управление плейлистами") }, onClick = { showMore = false; showManagePls = true })
                     DropdownMenuItem(text = { Text("+ Добавить канал") }, onClick = { showMore = false; editCh = IptvChannel(0, selPlId, "", "Общие", "", "") })
@@ -279,6 +281,7 @@ fun ManagePlaylistsDialog(pls: List<IptvPlaylist>, selId: Long, vm: MainViewMode
                 Button(onClick = { onDismiss(); onAddUrl() }, modifier = Modifier.weight(1f)) { Text("🌐 URL/Текст") }
             }
             OutlinedButton(onClick = { vm.enableBuiltInPlaylist() }, modifier = Modifier.fillMaxWidth()) { Text("★ Включить встроенный blMEDIA ТВ") }
+            OutlinedButton(onClick = { vm.syncServerPlaylist(); onDismiss() }, modifier = Modifier.fillMaxWidth()) { Text("🌐 Загрузить с сервера blik.lol") }
             HorizontalDivider()
             pls.forEach { p ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))

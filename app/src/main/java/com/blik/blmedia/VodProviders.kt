@@ -101,7 +101,7 @@ object VodProviders {
 
     private suspend fun loadAnimaunt(base: String, query: String?, page: Int = 1): List<VodItem> {
         val u = if (!query.isNullOrBlank()) "$base/index.php?do=search&subaction=search&story=${URLEncoder.encode(query, "UTF-8")}"
-        else if (page > 1) "$base/page/$page/" else "$base/"
+        else if (page > 1) "$base/anime/page/$page/" else "$base/anime/"
         val html = fetchSmart(u) ?: return emptyList()
         val doc = Jsoup.parse(html, base)
         return doc.select("a[href]").filter { Regex("""/\d+-[^/]+\.html$""").containsMatchIn(it.attr("href")) }
@@ -316,7 +316,7 @@ object VodProviders {
     private fun decodeSvFile(f: String): String {
         val clean = f.replace("\\/", "/")
         if (!clean.startsWith("#2")) return if (clean.startsWith("//")) "https:$clean" else clean
-        val b64 = clean.drop(2).replace(Regex("""//b2xvbG8=[A-Za-z0-9]{0,3}"""), "")
+        val b64 = clean.drop(2).replace(Regex("""//b2xvbG8=[^A-Za-z0-9+/=]*|//b2xvbG8=[A-Za-z0-9]{0,3}"""), "")
         val dec = runCatching { String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT)) }.getOrNull() ?: return ""
         return if (dec.startsWith("//")) "https:$dec" else dec
     }
@@ -347,8 +347,10 @@ object VodProviders {
         if (fetched != null) {
             val (pUrl, html) = fetched; val doc = Jsoup.parse(html, pUrl)
             val desc = doc.selectFirst("div.b-post__description_text, div.full-text, div.description, p.desc")?.text()?.trim().orEmpty()
-            if (item.serviceId == "seasonvar") { val sv = extractSeasonvar(item, html); if (sv != null) return sv }
-            if (item.serviceId == "seasonvar") { val sv = extractSeasonvar(item, html); if (sv != null) return sv }
+            if (item.serviceId == "seasonvar") { val sv = extractSeasonvar(item, html); if (sv != null) return sv
+                appCtx?.let { WebExtractor.sniffStream(it, pUrl) }?.let { return VodDetails(item, desc, listOf(VodTranslation("Seasonvar", listOf(VodEpisode("svw", "Смотреть", 1, 1, streamUrl = it))))) } }
+            if (item.serviceId == "seasonvar") { val sv = extractSeasonvar(item, html); if (sv != null) return sv
+                appCtx?.let { WebExtractor.sniffStream(it, pUrl) }?.let { return VodDetails(item, desc, listOf(VodTranslation("Seasonvar", listOf(VodEpisode("svw", "Смотреть", 1, 1, streamUrl = it))))) } }
             val rz = if (item.serviceId == "hdrezka") extractRezkaStreams(item, html, pUrl) else emptyList()
             if (rz.isNotEmpty()) return VodDetails(item, desc, rz)
                         if (item.serviceId == "uakino") {

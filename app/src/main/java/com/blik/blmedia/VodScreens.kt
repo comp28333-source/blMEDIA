@@ -79,7 +79,7 @@ fun HomeGridScreen(services: List<VodService>, onMoveService: (String, Int) -> U
             item { HomeTile(Icons.Default.Bookmarks, "ИЗБРАННОЕ", "", BlTile, null, onOpenFav) }
             item { HomeTile(Icons.Default.LiveTv, "IPTV ТВ", "Каналы и M3U", Color(0xFF1565C0), R.drawable.tile_iptv, onOpenIptv) }
             items(pinned, key = { it.id }) { s ->
-                val res = when (s.id) { "filmix" -> R.drawable.tile_filmix; "hdrezka" -> R.drawable.tile_hdrezka; "anilibria" -> R.drawable.tile_anilibria; "eneyida" -> R.drawable.tile_eneyda; "seasonvar" -> R.drawable.tile_seasonvar; "uakino" -> R.drawable.tile_uakino; else -> null }
+                val res = when (s.id) { "filmix" -> R.drawable.tile_filmix; "hdrezka" -> R.drawable.tile_hdrezka; "anilibria" -> R.drawable.tile_anilibria; "eneyida" -> R.drawable.tile_eneyda; "seasonvar" -> R.drawable.tile_seasonvar; "uakino" -> R.drawable.tile_uakino; "animaunt" -> R.drawable.tile_animaunt; "animelib" -> R.drawable.tile_anilib; "kodik" -> R.drawable.tile_kodik; else -> null }
                 var dx by remember { mutableFloatStateOf(0f) }
                 Box(Modifier.pointerInput(s.id, pinned.size) {
                     detectDragGesturesAfterLongPress(onDragStart = { editMode = true; dx = 0f }, onDragEnd = { dx = 0f }) { ch, drag ->
@@ -138,6 +138,7 @@ fun CatalogServiceScreen(service: VodService, vm: MainViewModel, onOpenItem: (Vo
                 if (list.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { LaunchedEffect(list.size) { vm.loadMoreGrid() }; Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) { TextButton(onClick = { vm.loadMoreGrid() }) { Text("Загрузить ещё...") } } }
             }
         } else LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+            if (rows.isEmpty()) item { Text(NetClient.lastErr.ifBlank { "Нет данных от источника" }, color = Color.Gray, modifier = Modifier.padding(16.dp)) }
             rows.forEach { (catId, items) ->
                 val catTitle = cats.firstOrNull { it.id == catId }?.title ?: catId
                 item(key = catId) {

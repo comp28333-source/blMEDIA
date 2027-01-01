@@ -17,9 +17,8 @@ object TmdbProvider {
     private fun apiGet(path: String, key: String): JsonObject? {
         if (key.isBlank()) return null
         val sep = if (path.contains("?")) "&" else "?"
-        val url = if (key.length > 60) "https://api.themoviedb.org/3$path" else "https://api.themoviedb.org/3$path${sep}api_key=$key"
         val hdrs = if (key.length > 60) mapOf("Authorization" to "Bearer $key") else emptyMap()
-        val txt = NetClient.getText(url, hdrs) ?: return null
+        val txt = listOf("https://api.themoviedb.org/3", "https://api.tmdb.org/3").firstNotNullOfOrNull { b -> NetClient.getText(if (key.length > 60) "$b$path" else "$b$path${sep}api_key=$key", hdrs) } ?: return null
         return runCatching { json.parseToJsonElement(txt).obj() }.getOrNull()
     }
 
