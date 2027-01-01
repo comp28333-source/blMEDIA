@@ -295,30 +295,6 @@ object VodProviders {
         }
         if (eps.isEmpty()) null else VodDetails(item, "", listOf(VodTranslation("Seasonvar", eps)))
     }.getOrNull()
-
-
-    private fun decodeSvFile(f: String): String {
-        val clean = f.replace("\\/", "/")
-        if (!clean.startsWith("#2")) return if (clean.startsWith("//")) "https:$clean" else clean
-        val b64 = clean.drop(2).replace(Regex("""//b2xvbG8=[A-Za-z0-9]{0,3}"""), "")
-        val dec = runCatching { String(java.util.Base64.getDecoder().decode(b64)) }.getOrNull() ?: return ""
-        return if (dec.startsWith("//")) "https:$dec" else dec
-    }
-
-    private fun extractSeasonvar(item: VodItem, html: String): VodDetails? = runCatching {
-        val plPath = Regex("""/playls2/[^'"]+""").find(html)?.value ?: return@runCatching null
-        val txt = NetClient.getText("http://seasonvar.ru$plPath", mapOf("Referer" to item.pageUrl)) ?: return@runCatching null
-        val arr = json.parseToJsonElement(txt) as? JsonArray ?: return@runCatching null
-        val eps = arr.mapIndexedNotNull { idx, el ->
-            val o = el as? JsonObject ?: return@mapIndexedNotNull null
-            val raw = o["file"]?.jsonPrimitive?.contentOrNull ?: return@mapIndexedNotNull null
-            val url = decodeSvFile(raw).takeIf { it.startsWith("http") } ?: return@mapIndexedNotNull null
-            val t = o["title"]?.jsonPrimitive?.contentOrNull?.replace(Regex("<[^>]+>"), "")?.trim()?.ifBlank { null } ?: "Серия ${idx + 1}"
-            VodEpisode("sv_$idx", t, 1, idx + 1, streamUrl = url)
-        }
-        if (eps.isEmpty()) null else VodDetails(item, "", listOf(VodTranslation("Seasonvar", eps)))
-    }.getOrNull()
-
     private suspend fun parseHtmlDetails(item: VodItem, allowCross: Boolean = true): VodDetails {
         if (item.serviceId == "filmix") {
             val fx = extractFilmixStreams(item)
@@ -328,8 +304,8 @@ object VodProviders {
         if (fetched != null) {
             val (pUrl, html) = fetched; val doc = Jsoup.parse(html, pUrl)
             val desc = doc.selectFirst("div.b-post__description_text, div.full-text, div.description, p.desc")?.text()?.trim().orEmpty()
-            if (item.serviceId == "seasonvar") extractSeasonvar(item, html)?.let { return it }
-            if (item.serviceId == "seasonvar") extractSeasonvar(item, html)?.let { return it }
+            if (item.serviceId == "seasonvar") { val sv = extractSeasonvar(item, html); if (sv != null) return sv }
+            if (item.serviceId == "seasonvar") { val sv = extractSeasonvar(item, html); if (sv != null) return sv }
             val rz = if (item.serviceId == "hdrezka") extractRezkaStreams(item, html, pUrl) else emptyList()
             if (rz.isNotEmpty()) return VodDetails(item, desc, rz)
                         if (item.serviceId == "uakino") {
