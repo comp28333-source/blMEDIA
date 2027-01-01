@@ -123,6 +123,10 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
         val ts = DefaultTrackSelector(ctx).apply { parameters = buildUponParameters().setAllowAudioMixedMimeTypeAdaptiveness(true).setAllowAudioMixedSampleRateAdaptiveness(true).setExceedAudioConstraintsIfNecessary(true).setMaxAudioChannelCount(2).setPreferredAudioMimeTypes(MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_MPEG, MimeTypes.AUDIO_OPUS).build() }
         ExoPlayer.Builder(ctx, rf).setTrackSelector(ts).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, okFactory))).build().apply { setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true); playWhenReady = true }
     }
+    val audioMgr = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val audioFx = remember { AudioFxController() }
+    var showEq by remember { mutableStateOf(false) }
+    var vol200 by remember { mutableIntStateOf(audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / audioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)) }
     var isBuffering by remember { mutableStateOf(true) }
     var bufPct by remember { mutableIntStateOf(0) }
     var isPlaying by remember { mutableStateOf(true) }
@@ -171,10 +175,6 @@ fun VideoPlayerScreen(req: PlayerPlayRequest, vm: MainViewModel, onClose: () -> 
     var showTracks by remember { mutableStateOf(false) }
     var showQualDlg by remember { mutableStateOf(false) }
     var showDlDlg by remember { mutableStateOf(false) }
-    val audioMgr = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    val audioFx = remember { AudioFxController() }
-    var showEq by remember { mutableStateOf(false) }
-    var vol200 by remember { mutableIntStateOf(audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / audioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)) }
     if (forceWeb && embedUrl.isNotBlank()) { WebViewEmbedPlayer(embedUrl, curTitle, disableSniff, { orient = OrientationMode.entries[(orient.ordinal + 1) % 3] }, { u, h -> webStream = u; webHdrs = h }, onClose); return }
 
     Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(locked) {
