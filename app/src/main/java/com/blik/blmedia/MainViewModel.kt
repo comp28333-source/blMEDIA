@@ -22,6 +22,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val defaultQuality = MutableStateFlow("480p")
     val tmdbEnabled = MutableStateFlow(true)
     val tmdbKey = MutableStateFlow("6929bf92b3a82a595007cff227dd8d7e")
+    val filmixCode = MutableStateFlow("")
+    val loadingMore = MutableStateFlow(false)
+    private var pgNum = 1; private var pgSrv: VodService? = null; private var pgCat = "all"
     val serverUrl = MutableStateFlow("")
     val iptvGridMode = MutableStateFlow(true)
     val iptvCardSize = MutableStateFlow(0)
@@ -48,13 +51,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val saved = db.getSetting("vod_services")
-                if (saved.isNotBlank() && db.getSetting("services_ver") == "4") {
+                if (saved.isNotBlank() && db.getSetting("services_ver") == "5") {
                     val oldMap = json.decodeFromString<List<VodService>>(saved).associateBy { it.id }
                     services.value = VodProviders.defaultServices.map { def ->
                         oldMap[def.id]?.let { o -> def.copy(enabled = o.enabled, pinnedOnHome = o.pinnedOnHome) } ?: def
                     }
                 } else {
-                    db.setSetting("services_ver", "4")
+                    db.setSetting("services_ver", "5")
                     db.setSetting("vod_services", json.encodeToString(VodProviders.defaultServices))
                 }
             }
@@ -63,6 +66,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             tmdbEnabled.value = db.getSetting("tmdb_enabled", "1") == "1"
             tmdbKey.value = db.getSetting("tmdb_key", "6929bf92b3a82a595007cff227dd8d7e")
             VodProviders.tmdbEnabled = tmdbEnabled.value; VodProviders.tmdbKey = tmdbKey.value
+            Balancers.filmixToken = db.getSetting("filmix_token", "")
             appOrientation.value = runCatching { OrientationMode.valueOf(db.getSetting("app_orientation", "AUTO")) }.getOrDefault(OrientationMode.AUTO)
             defaultOrientation.value = runCatching { OrientationMode.valueOf(orient) }.getOrDefault(OrientationMode.LANDSCAPE)
             serverUrl.value = db.getSetting("server_url", "https://blik.lol/iptv.m3u")
@@ -137,11 +141,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openCategoryGrid(service: VodService, catId: String) {
-        catalogLoading.value = true; catalogList.value = emptyList()
+        pgNum = 1; pgSrv = service; pgCat = catId; catalogLoading.value = true; catalogList.value = emptyList()
+        viewModelScope.launch { catalogList.value = VodProviders.loadCatalog(service, catId, 1); catalogLoading.value = false }
+    }
+    fun loadMoreGrid() {
+        val srv = pgSrv ?: return; if (loadingMore.value || catalogLoading.value) return
+        loadingMore.value = true; pgNum++
         viewModelScope.launch {
-            catalogList.value = VodProviders.loadCatalog(service, catId)
-            catalogLoading.value = false
+            val more = VodProviders.loadCatalog(srv, pgCat, pgNum)
+            if (more.isNotEmpty()) catalogList.value = (catalogList.value + more).distinctBy { it.serviceId + it.id + it.title }
+            loadingMore.value = false
         }
+    }
+    fun pairFilmix() = viewModelScope.launch(Dispatchers.IO) {
+        Balancers.requestFilmixPair()?.let { (c, t) -> filmixCode.value = c; db.setSetting("filmix_token", t) }
     }
 
     fun searchVod(query: String, targetService: VodService? = null) {

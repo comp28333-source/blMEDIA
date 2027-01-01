@@ -134,6 +134,7 @@ fun CatalogServiceScreen(service: VodService, vm: MainViewModel, onOpenItem: (Vo
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (list.isEmpty()) item { Text(NetClient.lastErr.ifBlank { "Каталог пуст или заблокирован провайдером" }, color = Color.Gray, modifier = Modifier.padding(16.dp)) }
                 items(list) { item -> VodPosterCard(item, Modifier.fillMaxWidth()) { onOpenItem(item) } }
+                if (list.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { LaunchedEffect(list.size) { vm.loadMoreGrid() }; Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) { TextButton(onClick = { vm.loadMoreGrid() }) { Text("Загрузить ещё...") } } }
             }
         } else LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
             rows.forEach { (catId, items) ->
@@ -171,6 +172,7 @@ fun DetailsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val tmdbOn by vm.tmdbEnabled.collectAsState()
     val tmdbK by vm.tmdbKey.collectAsState()
     var tmdbInput by remember(tmdbK) { mutableStateOf(tmdbK) }
+    val fxCode by vm.filmixCode.collectAsState()
 
     Column(Modifier.fillMaxSize().background(Color(0xFF0D1118))) {
         Row(Modifier.fillMaxWidth().background(BlBlue).padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -248,6 +250,7 @@ fun SettingsScreen(vm: MainViewModel) {
     val tmdbOn by vm.tmdbEnabled.collectAsState()
     val tmdbK by vm.tmdbKey.collectAsState()
     var tmdbInput by remember(tmdbK) { mutableStateOf(tmdbK) }
+    val fxCode by vm.filmixCode.collectAsState()
     val srvUrl by vm.serverUrl.collectAsState()
     var editService by remember { mutableStateOf<VodService?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -281,6 +284,16 @@ fun SettingsScreen(vm: MainViewModel) {
                     Spacer(Modifier.height(6.dp))
                     Button(onClick = { vm.setTmdb(true, tmdbInput); android.widget.Toast.makeText(ctx, "TMDB ключ сохранён", android.widget.Toast.LENGTH_SHORT).show() }) { Text("Сохранить API Key") }
                 }
+            }
+            HorizontalDivider()
+        }
+                item {
+            Column(Modifier.padding(14.dp)) {
+                Text("АККАУНТ FILMIX (TV-КОД)", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(4.dp))
+                Text(if (fxCode.isNotBlank()) "Введите код: $fxCode на сайте filmix.my/consoles" else if (Balancers.filmixToken.isNotBlank()) "Устройство привязано" else "Для открытия всех озвучек Filmix получите код и введите на filmix.my/consoles", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(6.dp))
+                Button(onClick = { vm.pairFilmix() }) { Text("Получить код Filmix") }
             }
             HorizontalDivider()
         }

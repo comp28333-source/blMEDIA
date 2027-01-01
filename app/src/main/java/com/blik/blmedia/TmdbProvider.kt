@@ -23,7 +23,7 @@ object TmdbProvider {
         return runCatching { json.parseToJsonElement(txt).obj() }.getOrNull()
     }
 
-    fun catalog(key: String, catId: String, query: String? = null): List<VodItem> {
+    fun catalog(key: String, catId: String, query: String? = null, page: Int = 1): List<VodItem> {
         val path = if (!query.isNullOrBlank()) "/search/multi?language=ru-RU&query=${URLEncoder.encode(query, "UTF-8")}"
         else when (catId) {
             "films" -> "/movie/popular?language=ru-RU"; "series" -> "/tv/popular?language=ru-RU"
@@ -31,7 +31,7 @@ object TmdbProvider {
             "anime" -> "/discover/tv?with_genres=16&with_original_language=ja&language=ru-RU"
             "doramy" -> "/discover/tv?with_original_language=ko&language=ru-RU"
             else -> "/trending/all/week?language=ru-RU"
-        }
+        } + "&page=$page"
         val arr = apiGet(path, key)?.get("results").arr() ?: return emptyList()
         return arr.mapNotNull { it.obj() }.mapNotNull { o ->
             val id = o["id"].str().ifBlank { return@mapNotNull null }

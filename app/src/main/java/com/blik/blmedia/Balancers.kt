@@ -7,19 +7,24 @@ object Balancers {
     private val json = VodProviders.json
     private val filmixApis = listOf("http://filmixapp.cyou/api/v2")
     private const val DEV = "user_dev_apk=2.0.9&user_dev_id=blmedia9921&user_dev_name=Android&user_dev_os=14&user_dev_vendor=Google"
-    private var filmixToken = ""
+    var filmixToken = ""
+    var filmixCode = ""
     private val streamRe = Regex("""https?://[^\s"'<>\\]+?\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?""")
 
     private fun JsonElement?.str(): String = (this as? JsonPrimitive)?.contentOrNull.orEmpty()
     private fun JsonElement?.obj(): JsonObject? = this as? JsonObject
     private fun JsonElement?.arr(): JsonArray? = this as? JsonArray
 
+    fun requestFilmixPair(): Pair<String, String>? = runCatching {
+        val txt = NetClient.getText("${filmixApis[0]}/token_request?$DEV") ?: return@runCatching null
+        val o = json.parseToJsonElement(txt).obj() ?: return@runCatching null
+        val code = o["code"].str(); val tok = o["user_dev_token"].str()
+        if (code.isNotBlank() && tok.isNotBlank()) { filmixCode = code; filmixToken = tok; code to tok } else null
+    }.getOrNull()
+
     private fun getFilmixJson(path: String): JsonElement? {
         for (b in filmixApis) {
-            if (filmixToken.isBlank()) {
-                val tk = NetClient.getText("$b/token_request?$DEV")?.let { runCatching { json.parseToJsonElement(it).obj()?.get("code").str() }.getOrNull() }
-                if (!tk.isNullOrBlank()) filmixToken = tk
-            }
+
             val sep = if (path.contains("?")) "&" else "?"
             val tok = if (filmixToken.isNotBlank()) "&user_dev_token=$filmixToken" else ""
             val txt = NetClient.getText("$b$path$sep$DEV$tok") ?: continue

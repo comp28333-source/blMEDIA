@@ -25,13 +25,15 @@ object VodProviders {
         VodService("eneyida", "ENEYIDA(UA)", "https://eneyida.tv", "UA", true, true, 3, "Фільми, серіали, мультфільми, аніме"),
         VodService("uakino", "UAKINO(UA)", "https://uakino.me", "UA", true, true, 4, "Фільми українською"),
         VodService("anilibria", "ANILIBRIA", "https://aniliberty.top", "RU", true, true, 5, "Аниме (AniLiberty)"),
+        VodService("animelib", "ANIMELIB", "https://api.cdnlibs.org", "RU", true, true, 6, "Аниме каталог с русской озвучкой"),
+        VodService("animaunt", "ANIMAUNT", "https://animaunt.org", "RU", true, true, 7, "Аниме и дорамы на русском"),
         VodService("kodik", "KODIK (Аниме/Дорамы)", "https://shikimori.one", "RU", true, false, 6, "Аниме и онгоинги"),
         VodService("hdrezka", "HDREZKA", "https://hdrezka.ag", "RU/UA", true, true, 7, "Фильмы, сериалы, аниме, дорамы"),
         VodService("seasonvar", "SEASONVAR", "http://seasonvar.ru", "RU", true, true, 8, "Сериалы онлайн")
     )
 
     fun categoriesFor(serviceId: String): List<VodCategory> = when (serviceId) {
-        "anilibria", "seasonvar" -> listOf(VodCategory("all", "Полный список", "", 0xFF546E7A))
+        "anilibria", "seasonvar", "animelib", "animaunt" -> listOf(VodCategory("all", "Полный список", "", 0xFF546E7A))
         "uakino" -> listOf(VodCategory("films", "Фильмы", "films", 0xFF0D5AA7))
         "kodik" -> listOf(
             VodCategory("all", "Популярное", "", 0xFF546E7A),
@@ -79,7 +81,42 @@ object VodProviders {
     }
 
 
-    private fun loadSeasonvar(base: String, query: String?): List<VodItem> = runCatching {
+
+    private fun loadAnimelib(query: String?, page: Int = 1): List<VodItem> = runCatching {
+        val hdr = mapOf("Referer" to "https://animelib.org/", "Origin" to "https://animelib.org", "Site-Id" to "5")
+        val q = if (query.isNullOrBlank()) "https://api.cdnlibs.org/api/anime?site_id[]=5&page=$page"
+        else "https://api.cdnlibs.org/api/anime?site_id[]=5&q=${URLEncoder.encode(query, "UTF-8")}&page=$page"
+        val txt = NetClient.getText(q, hdr) ?: return@runCatching emptyList()
+        val arr = (json.parseToJsonElement(txt) as? JsonObject)?.get("data") as? JsonArray ?: return@runCatching emptyList()
+        arr.mapNotNull { it as? JsonObject }.mapNotNull { o ->
+            val id = o["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val t = o["rus_name"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: o["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val en = o["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val p = (o["cover"] as? JsonObject)?.get("default")?.jsonPrimitive?.contentOrNull.orEmpty()
+            val yr = o["releaseDate"]?.jsonPrimitive?.contentOrNull?.take(4).orEmpty()
+            val slug = o["slug_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            VodItem("animelib", id, t, en, p, yr, "Япония", "Аниме", "HD", "Аниме", "animelib:$id:$slug")
+        }
+    }.getOrDefault(emptyList())
+
+    private suspend fun loadAnimaunt(base: String, query: String?, page: Int = 1): List<VodItem> {
+        val u = if (!query.isNullOrBlank()) "$base/index.php?do=search&subaction=search&story=${URLEncoder.encode(query, "UTF-8")}"
+        else if (page > 1) "$base/page/$page/" else "$base/"
+        val html = fetchSmart(u) ?: return emptyList()
+        val doc = Jsoup.parse(html, base)
+        return doc.select("a[href]").filter { Regex("""/\d+-[^/]+\.html$""").containsMatchIn(it.attr("href")) }
+            .distinctBy { it.attr("href") }.take(30).mapIndexedNotNull { idx, a ->
+                val href = a.absUrl("href")
+                val box = a.parent() ?: a
+                val title = a.attr("title").ifBlank { box.selectFirst("h2,h3,.title,b")?.text() ?: a.text() }.trim()
+                if (title.length < 2) return@mapIndexedNotNull null
+                val img = box.selectFirst("img") ?: a.selectFirst("img")
+                val poster = img?.absUrl("data-src")?.ifBlank { img.absUrl("src") }.orEmpty()
+                VodItem("animaunt", "am_${page}_$idx", title, "", poster, "", "Япония / Корея", "Аниме / Дорама", "HD", "Аниме", href)
+            }
+    }
+
+    private fun loadSeasonvar(base: String, query: String?, page: Int = 1): List<VodItem> = runCatching {
         if (!query.isNullOrBlank()) {
             val txt = NetClient.getText("$base/autocomplete.php?query=${URLEncoder.encode(query, "UTF-8")}") ?: return@runCatching emptyList()
             val obj = json.parseToJsonElement(txt) as? JsonObject ?: return@runCatching emptyList()
@@ -92,7 +129,7 @@ object VodProviders {
                 VodItem("seasonvar", sid.ifBlank { "sv_$i" }, t, "", "https://cdn.svstat.net/oblojka/$sid.jpg", "", "Мир", "Сериал", "HD", "Сериал", "$base/${d.trimStart('/')}")
             }
         }
-        val html = NetClient.getText("$base/") ?: return@runCatching emptyList()
+        val html = NetClient.getText(if (page > 1) "$base/?page=$page" else "$base/") ?: return@runCatching emptyList()
         val doc = Jsoup.parse(html, base)
         doc.select("a[href^=/serial-]").distinctBy { it.attr("href") }.take(32).mapIndexedNotNull { idx, a ->
             val href = a.absUrl("href"); val sid = Regex("""serial-(\d+)""").find(href)?.groupValues?.get(1) ?: return@mapIndexedNotNull null
@@ -102,8 +139,8 @@ object VodProviders {
         }
     }.getOrDefault(emptyList())
 
-    private fun loadAnilibria(base: String, query: String?): List<VodItem> = runCatching {
-        val url = if (query.isNullOrBlank()) "$base/api/v1/anime/releases/latest?limit=28"
+    private fun loadAnilibria(base: String, query: String?, page: Int = 1): List<VodItem> = runCatching {
+        val url = if (query.isNullOrBlank()) "$base/api/v1/anime/catalog/releases?limit=28&page=$page"
         else "$base/api/v1/app/search/releases?query=${URLEncoder.encode(query, "UTF-8")}"
         val txt = NetClient.getText(url) ?: return@runCatching emptyList()
         val arr = json.parseToJsonElement(txt).let { (it as? JsonArray) ?: (it as? JsonObject)?.get("data")?.jsonArray } ?: return@runCatching emptyList()
@@ -120,9 +157,9 @@ object VodProviders {
         }
     }.getOrDefault(emptyList())
 
-    private fun loadShikimori(base: String, query: String?, catId: String = "all"): List<VodItem> {
+    private fun loadShikimori(base: String, query: String?, catId: String = "all", page: Int = 1): List<VodItem> {
         val flt = when (catId) { "films" -> "&kind=movie"; "series" -> "&kind=tv"; "anime" -> "&status=ongoing"; else -> "" }
-        val q = if (query.isNullOrBlank()) "$base/api/animes?limit=24&order=popularity$flt"
+        val q = if (query.isNullOrBlank()) "$base/api/animes?limit=30&page=$page&order=popularity$flt"
         else "$base/api/animes?limit=24&search=${URLEncoder.encode(query, "UTF-8")}"
         val txt = NetClient.getText(q) ?: return emptyList()
         val arr = runCatching { json.parseToJsonElement(txt).jsonArray }.getOrNull() ?: return emptyList()
@@ -278,7 +315,7 @@ object VodProviders {
         val clean = f.replace("\\/", "/")
         if (!clean.startsWith("#2")) return if (clean.startsWith("//")) "https:$clean" else clean
         val b64 = clean.drop(2).replace(Regex("""//b2xvbG8=[A-Za-z0-9]{0,3}"""), "")
-        val dec = runCatching { String(java.util.Base64.getDecoder().decode(b64)) }.getOrNull() ?: return ""
+        val dec = runCatching { String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT)) }.getOrNull() ?: return ""
         return if (dec.startsWith("//")) "https:$dec" else dec
     }
 
@@ -286,8 +323,12 @@ object VodProviders {
         val plPath = Regex("""/playls2/[^'"]+""").find(html)?.value ?: return@runCatching null
         val txt = NetClient.getText("http://seasonvar.ru$plPath", mapOf("Referer" to item.pageUrl)) ?: return@runCatching null
         val arr = json.parseToJsonElement(txt) as? JsonArray ?: return@runCatching null
-        val eps = arr.mapIndexedNotNull { idx, el ->
-            val o = el as? JsonObject ?: return@mapIndexedNotNull null
+        val flat = arr.flatMap { el ->
+            val o = el as? JsonObject ?: return@flatMap emptyList()
+            val sub = o["playlist"] as? JsonArray
+            if (sub != null) sub.mapNotNull { it as? JsonObject } else listOf(o)
+        }
+        val eps = flat.mapIndexedNotNull { idx, o ->
             val raw = o["file"]?.jsonPrimitive?.contentOrNull ?: return@mapIndexedNotNull null
             val url = decodeSvFile(raw).takeIf { it.startsWith("http") } ?: return@mapIndexedNotNull null
             val t = o["title"]?.jsonPrimitive?.contentOrNull?.replace(Regex("<[^>]+>"), "")?.trim()?.ifBlank { null } ?: "Серия ${idx + 1}"
@@ -339,19 +380,21 @@ object VodProviders {
 
     private fun VodItem.baseUrlOrDef() = Regex("""^https?://[^/]+""").find(pageUrl)?.value ?: "https://hdrezka.ag"
 
-    suspend fun loadCatalog(service: VodService, catId: String) = withContext(Dispatchers.IO) {
+    suspend fun loadCatalog(service: VodService, catId: String, page: Int = 1) = withContext(Dispatchers.IO) {
         when (service.id) {
-            "tmdb" -> if (tmdbEnabled) TmdbProvider.catalog(tmdbKey, catId) else emptyList()
+            "tmdb" -> if (tmdbEnabled) TmdbProvider.catalog(tmdbKey, catId, page = page) else emptyList()
+            "animelib" -> loadAnimelib(null, page)
+            "animaunt" -> loadAnimaunt(service.baseUrl, null, page)
             "alloha" -> Balancers.allohaCatalog(catId)
-            "seasonvar" -> loadSeasonvar(service.baseUrl, null)
+            "seasonvar" -> loadSeasonvar(service.baseUrl, null, page)
             "filmix" -> Balancers.filmixCatalog(catId).ifEmpty { parseHtmlCatalog(service, categoryPath(service, catId)) }
-            "anilibria" -> loadAnilibria(service.baseUrl, null)
-            "kodik" -> loadShikimori(service.baseUrl, null, catId)
+            "anilibria" -> loadAnilibria(service.baseUrl, null, page)
+            "kodik" -> loadShikimori(service.baseUrl, null, catId, page)
             "hdrezka" -> {
                 val path = categoryPath(service, catId)
                 fetchWithMirrors(path, rezkaMirrors(service.baseUrl))?.let { parseHtmlCatalog(service.copy(baseUrl = it.first), path) } ?: parseHtmlCatalog(service, path)
             }
-            else -> parseHtmlCatalog(service, categoryPath(service, catId))
+            else -> parseHtmlCatalog(service, categoryPath(service, catId).let { if (page > 1) "${it.trimEnd('/')}/page/$page/" else it })
         }
     }
 
@@ -362,6 +405,8 @@ object VodProviders {
             "alloha" -> Balancers.allohaCatalog("all", query)
             "seasonvar" -> loadSeasonvar(service.baseUrl, query)
             "filmix" -> Balancers.filmixCatalog("all", query).ifEmpty { parseHtmlCatalog(service, "${service.baseUrl.trimEnd('/')}/search/$q") }
+            "animelib" -> loadAnimelib(query)
+            "animaunt" -> loadAnimaunt(service.baseUrl, query)
             "anilibria" -> loadAnilibria(service.baseUrl, query)
             "kodik" -> loadShikimori(service.baseUrl, query)
             "filmix" -> parseHtmlCatalog(service, "${service.baseUrl.trimEnd('/')}/search/$q")
@@ -391,6 +436,8 @@ object VodProviders {
                     else VodDetails(item, d?.description.orEmpty(), Balancers.allohaPlayers("", Balancers.findImdbId(item.origTitle.ifBlank { item.title }), item.title))
                 }
             }
+            item.pageUrl.startsWith("animelib:") -> loadAnilibria("https://aniliberty.top", item.title).firstOrNull()?.let { loadAnilibriaDetails(it) } ?: VodDetails(item, "Смотреть через AniLiberty", emptyList())
+            item.serviceId == "animaunt" -> { val sn = appCtx?.let { WebExtractor.sniffStream(it, item.pageUrl) }; if (!sn.isNullOrBlank()) VodDetails(item, "", listOf(VodTranslation("Animaunt", listOf(VodEpisode("am0", "Смотреть", 1, 1, streamUrl = sn))))) else parseHtmlDetails(item) }
             item.serviceId == "anilibria" -> loadAnilibriaDetails(item) ?: VodDetails(item)
             item.serviceId == "kodik" -> loadAnilibria("https://aniliberty.top", item.title).firstOrNull()?.let { loadAnilibriaDetails(it) } ?: parseHtmlDetails(item)
             else -> parseHtmlDetails(item)
