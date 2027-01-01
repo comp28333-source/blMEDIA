@@ -288,9 +288,9 @@ object VodProviders {
                         if (item.serviceId == "uakino") {
                 val nid = Regex("""data-news_id="(\d+)"""").find(html)?.groupValues?.get(1) ?: Regex("""/(\d+)-""").find(pUrl)?.groupValues?.get(1)
                 val base = Regex("""^https?://[^/]+""").find(pUrl)?.value ?: "https://uakino.me"
-                val ajax = nid?.let { NetClient.getText("$base/engine/ajax/playlists.php?news_id=$it&xfield=playlist", mapOf("Referer" to pUrl, "X-Requested-With" to "XMLHttpRequest")) }.orEmpty()
+                val ajax = nid?.let { fetchSmart("$base/engine/ajax/playlists.php?news_id=$it&xfield=playlist") }.orEmpty()
                 val plUrls = Regex("""data-file="([^"]+)"""").findAll(ajax).map { it.groupValues[1].let { u -> if (u.startsWith("//")) "https:$u" else u } }.distinct().take(6).toList()
-                val uaEps = plUrls.flatMap { extractIframeStreams(it, pUrl) }
+                val uaEps = plUrls.flatMap { extractIframeStreams(it, pUrl) }.ifEmpty { appCtx?.let { WebExtractor.sniffStream(it, pUrl) }?.let { listOf(VodEpisode("ua_sn", "Смотреть (UA)", 1, 1, streamUrl = it)) } ?: emptyList() }
                 if (uaEps.isNotEmpty()) return VodDetails(item, desc, listOf(VodTranslation("UAKino (UA)", uaEps)))
             }
             val direct = streamRe.findAll(html).map { it.value.replace("\\/", "/") }.distinct().take(6).toList()

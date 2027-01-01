@@ -16,7 +16,23 @@ object NetClient {
         override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
     }
     private val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf(tm), SecureRandom()) }
-    val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
+    private val dohHttp = OkHttpClient.Builder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS).build()
+    private val dnsCache = java.util.concurrent.ConcurrentHashMap<String, List<java.net.InetAddress>>()
+    private val smartDns = object : Dns {
+        override fun lookup(hostname: String): List<java.net.InetAddress> {
+            if (hostname == "1.1.1.1" || hostname == "8.8.8.8") return Dns.SYSTEM.lookup(hostname)
+            dnsCache[hostname]?.let { return it }
+            val sys = runCatching { Dns.SYSTEM.lookup(hostname) }.getOrNull()
+            if (sys != null && sys.isNotEmpty() && sys.none { it.isAnyLocalAddress || it.isLoopbackAddress }) { dnsCache[hostname] = sys; return sys }
+            for (u in listOf("https://8.8.8.8/resolve?name=$hostname&type=A", "https://1.1.1.1/dns-query?name=$hostname&type=A")) {
+                val txt = runCatching { dohHttp.newCall(Request.Builder().url(u).header("Accept", "application/dns-json").build()).execute().use { if (it.isSuccessful) it.body?.string() else null } }.getOrNull() ?: continue
+                val ips = Regex(""""data"\s*:\s*"(\d+\.\d+\.\d+\.\d+)"""").findAll(txt).mapNotNull { runCatching { java.net.InetAddress.getByName(it.groupValues[1]) }.getOrNull() }.toList()
+                if (ips.isNotEmpty()) { dnsCache[hostname] = ips; return ips }
+            }
+            return sys ?: throw java.net.UnknownHostException(hostname)
+        }
+    }
+    val http: OkHttpClient = OkHttpClient.Builder().dns(smartDns).connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true).followSslRedirects(true).retryOnConnectionFailure(true).build()
     val mediaHttp: OkHttpClient = http.newBuilder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
         .sslSocketFactory(ssl.socketFactory, tm).hostnameVerifier { _, _ -> true }.build()
